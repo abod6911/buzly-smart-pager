@@ -34,7 +34,8 @@ interface DiagnosticStep {
 }
 
 export default function DiagnosticsPage() {
-  const { isSupabaseActive, addOrder, markReady, completeOrder, cancelOrder, syncNow } = useQueue();
+  const { getRestaurant, isSupabaseActive, addOrder, markReady, completeOrder, cancelOrder, syncNow } = useQueue();
+  const demoRestaurant = getRestaurant('demo-cafe');
 
   // Health check states
   const [serverLatency, setServerLatency] = useState<number | null>(null);
@@ -84,15 +85,15 @@ export default function DiagnosticsPage() {
 
     // 2. Probe QR Base URL
     if (typeof window !== 'undefined') {
-      const override = localStorage.getItem('buzly_base_url_override');
+      const override = localStorage.getItem('chimer_base_url_override');
       const base = override?.trim() || window.location.origin;
       setActiveBaseUrl(base);
       setIsLocalhost(base.includes('localhost') || base.includes('127.0.0.1'));
     }
 
-    // 3. Probe Audio
+    // 3. Probe Audio (actual state)
     if (typeof window !== 'undefined') {
-      setAudioState('unlocked');
+      setAudioState(soundManager.isAudioUnlocked() ? 'unlocked' : 'locked');
     }
 
     // 4. Probe Notifications & SW
@@ -176,26 +177,26 @@ export default function DiagnosticsPage() {
   };
 
   return (
-    <StaffPinGuard onUnlocked={() => {}}>
-      <div className="min-h-screen bg-obsidian text-white flex flex-col font-cairo selection:bg-emerald-500 selection:text-black">
+    <StaffPinGuard restaurant={demoRestaurant} onUnlocked={() => {}}>
+      <div className="min-h-[100dvh] bg-obsidian text-white flex flex-col font-cairo selection:bg-emerald-500 selection:text-black pb-safe">
         {/* Header */}
-        <header className="border-b border-obsidian-border bg-obsidian-surface/80 backdrop-blur-md px-4 py-4 sticky top-0 z-30">
-          <div className="max-w-4xl mx-auto flex items-center justify-between">
-            <Link href="/" className="flex items-center gap-2 text-zinc-400 hover:text-white transition-colors text-xs font-bold">
+        <header className="border-b border-obsidian-border bg-obsidian-surface/80 backdrop-blur-md px-3 sm:px-4 py-3 sm:py-4 sticky top-0 z-30 pt-safe">
+          <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <Link href="/" className="flex items-center gap-1.5 text-zinc-400 hover:text-white transition-colors text-xs font-bold shrink-0">
               <ArrowRight className="w-4 h-4" />
-              <span>العودة للرئيسية</span>
+              <span>الرئيسية</span>
             </Link>
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="font-mono font-bold text-xs text-white">مركز فحص وصحة النظام | System Diagnostics</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+              <span className="font-mono font-bold text-xs text-white truncate">فحص وصحة النظام</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={checkAllSystems}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-zinc-300 hover:text-white border border-obsidian-border text-xs font-bold transition-all"
+                className="flex items-center gap-1 min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-zinc-300 hover:text-white border border-obsidian-border text-xs font-bold transition-all"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>تحديث الفحص</span>
+                <span className="hidden sm:inline">تحديث</span>
               </button>
               <StaffLockBtn />
             </div>

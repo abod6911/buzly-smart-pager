@@ -32,11 +32,13 @@ import {
   Activity,
   ExternalLink,
   Store,
+  PlugZap,
 } from 'lucide-react';
 import { ChimeSoundTheme } from '@/types/queue';
 import { soundManager } from '@/lib/audio';
 import { LogoPicker } from '@/components/LogoPicker';
 import { AdminOrdersArchive } from '@/components/AdminOrdersArchive';
+import { FoodusIntegrationPanel } from '@/components/FoodusIntegrationPanel';
 
 const COLOR_OPTIONS = [
   { name: 'زمردي كلاسيكي', hex: '#10B981' },
@@ -77,7 +79,7 @@ export default function TenantAdminBrandingPage() {
   const { getRestaurant, updateRestaurant, isRestaurantsLoaded } = useQueue();
   const restaurant = getRestaurant(slug);
 
-  const [activeTab, setActiveTab] = useState<'screens' | 'branding' | 'stand' | 'archive'>('screens');
+  const [activeTab, setActiveTab] = useState<'screens' | 'branding' | 'stand' | 'archive' | 'foodus'>('screens');
 
   // Form states
   const [name, setName] = useState<string>(restaurant?.name || '');
@@ -115,7 +117,7 @@ export default function TenantAdminBrandingPage() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const savedOverride = localStorage.getItem('buzly_base_url_override');
+      const savedOverride = localStorage.getItem('chimer_base_url_override');
       const base = savedOverride?.trim() || window.location.origin;
       setOrigin(window.location.origin);
       setActiveBaseUrl(base);
@@ -181,17 +183,35 @@ export default function TenantAdminBrandingPage() {
     setTimeout(() => setSavedSuccess(false), 2500);
   };
 
+  const escapeHtml = (val: string) =>
+    val
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+
   const handlePrintStand = () => {
     if (typeof window === 'undefined') return;
 
     const printWin = window.open('', '_blank');
-    if (!printWin) return;
+    if (!printWin) {
+      window.alert(
+        language === 'ar'
+          ? 'تم حظر نافذة الطباعة من المتصفح. اسمح بالنوافذ المنبثقة أو التقط صورة للستاند.'
+          : 'Print popup blocked by browser. Please allow popups to print.'
+      );
+      return;
+    }
+
+    const safeName = escapeHtml(name || slug);
+    const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(themeColor) ? themeColor : '#10B981';
 
     printWin.document.write(`
       <!DOCTYPE html>
       <html dir="rtl" lang="ar">
         <head>
-          <title>ستاند طاولة - ${name}</title>
+          <title>ستاند طاولة - ${safeName}</title>
           <style>
             @page { size: A5 portrait; margin: 0; }
             body {
@@ -209,7 +229,7 @@ export default function TenantAdminBrandingPage() {
               box-sizing: border-box;
             }
             .stand-card {
-              border: 3px solid ${themeColor};
+              border: 3px solid ${safeColor};
               border-radius: 28px;
               padding: 40px 32px;
               max-width: 380px;
@@ -225,7 +245,7 @@ export default function TenantAdminBrandingPage() {
             }
             .badge {
               display: inline-block;
-              background: ${themeColor};
+              background: ${safeColor};
               color: #fff;
               padding: 6px 16px;
               border-radius: 20px;
@@ -238,7 +258,7 @@ export default function TenantAdminBrandingPage() {
             .qr-box {
               background: #fff;
               padding: 16px;
-              border: 2px dashed ${themeColor};
+              border: 2px dashed ${safeColor};
               border-radius: 20px;
               display: inline-block;
               margin-bottom: 20px;
@@ -257,9 +277,9 @@ export default function TenantAdminBrandingPage() {
         </head>
         <body>
           <div class="stand-card">
-            ${logoUrl ? `<img src="${logoUrl}" class="logo" alt="logo" />` : ''}
+            ${logoUrl ? `<img src="${escapeHtml(logoUrl)}" class="logo" alt="logo" />` : ''}
             <div class="badge">نظام النداء الذكي</div>
-            <h1>${name}</h1>
+            <h1>${safeName}</h1>
             <p>امسح الرمز بكاميرا الهاتف لمتابعة طلبك مباشرة. استرح وسيقوم هاتفك بالرنين والاهتزاز فور جهوزيته.</p>
             
             <div class="qr-box">
@@ -271,7 +291,7 @@ export default function TenantAdminBrandingPage() {
             </div>
 
             <div class="brand-footer">
-              تم التطوير والبناء بواسطة MUHAB
+              Chimer Smart Restaurant Pager
             </div>
           </div>
           <script>
@@ -285,58 +305,64 @@ export default function TenantAdminBrandingPage() {
 
   return (
     <StaffPinGuard restaurant={restaurant} onUnlocked={() => {}}>
-      <div className="min-h-screen bg-obsidian text-white flex flex-col font-cairo selection:bg-emerald-500 selection:text-black">
+      <div className="min-h-[100dvh] bg-obsidian text-white flex flex-col font-cairo selection:bg-emerald-500 selection:text-black pb-safe">
         {/* Top Header */}
-        <header className="border-b border-obsidian-border bg-obsidian-surface/80 backdrop-blur-md sticky top-0 z-40 px-4 sm:px-6 py-3.5">
-          <div className="max-w-6xl mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-3">
+        <header className="border-b border-obsidian-border bg-obsidian-surface/80 backdrop-blur-md sticky top-0 z-40 px-3 sm:px-6 py-3 pt-safe">
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <Link
                 href={`/${slug}/staff`}
-                className="p-2 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-zinc-400 hover:text-white transition-colors"
-                title="الرجوع للكاشير"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-obsidian-card hover:bg-obsidian-border text-zinc-400 hover:text-white transition-colors shrink-0"
+                title={language === 'ar' ? 'الرجوع للكاشير' : 'Back to Cashier'}
               >
                 <ArrowRight className={`w-5 h-5 ${isRTL ? '' : 'rotate-180'}`} />
               </Link>
-              <div>
-                <h1 className="font-extrabold text-lg text-white font-cairo flex items-center gap-2">
-                  <span>{t('storeManagement')}</span>
+              <div className="min-w-0">
+                <h1 className="font-extrabold text-sm sm:text-lg text-white font-cairo flex items-center gap-2 min-w-0">
+                  <span className="truncate">{t('storeManagement')}</span>
                   <span
-                    className="text-[10px] font-mono px-2 py-0.5 rounded-full text-black font-bold"
+                    className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded-full text-black font-bold shrink-0"
                     style={{ backgroundColor: themeColor }}
                   >
                     {slug}
                   </span>
                 </h1>
-                <p className="text-xs text-zinc-400">تخصيص العلامة التجارية، الألوان، وطباعة ستاند الباركود</p>
+                <p className="hidden sm:block text-xs text-zinc-400">
+                  {language === 'ar'
+                    ? 'تخصيص العلامة التجارية، الألوان، ربط Foodus، وطباعة ستاند الباركود'
+                    : 'Customize branding, colors, Foodus POS sync, and QR table stands'}
+                </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <LanguageSwitcher variant="minimal" />
 
               <Link
                 href="/admin"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-xs font-bold text-emerald-400 border border-emerald-500/30 transition-colors"
-                title="الرجوع إلى لوحة تحكم المالك الرئيسية لجميع المطاعم"
+                className="flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] px-2 sm:px-3 py-1.5 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-xs font-bold text-emerald-400 border border-emerald-500/30 transition-colors"
+                title={language === 'ar' ? 'كل المطاعم' : 'All Stores'}
               >
                 <Shield className="w-4 h-4 text-emerald-400" />
-                <span className="hidden sm:inline">كل المطاعم</span>
+                <span className="hidden md:inline">{language === 'ar' ? 'كل المطاعم' : 'All Stores'}</span>
               </Link>
 
               <Link
                 href={`/${slug}/tv`}
                 target="_blank"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-xs font-bold text-zinc-300 border border-obsidian-border"
+                className="flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] px-2 sm:px-3 py-1.5 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-xs font-bold text-zinc-300 border border-obsidian-border"
+                title={t('tvTitle')}
               >
                 <Tv className="w-4 h-4 text-buzly-amber" />
-                <span className="hidden sm:inline">{t('tvTitle')}</span>
+                <span className="hidden md:inline">{t('tvTitle')}</span>
               </Link>
               <Link
                 href={`/${slug}/admin/analytics`}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-xs font-bold text-zinc-300 border border-obsidian-border"
+                className="flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] px-2 sm:px-3 py-1.5 rounded-xl bg-obsidian-card hover:bg-obsidian-border text-xs font-bold text-zinc-300 border border-obsidian-border"
+                title={t('viewAnalytics')}
               >
                 <BarChart3 className="w-4 h-4 text-emerald-400" />
-                <span className="hidden sm:inline">{t('viewAnalytics')}</span>
+                <span className="hidden md:inline">{t('viewAnalytics')}</span>
               </Link>
               <StaffLockBtn label={t('lockTerminal')} />
             </div>
@@ -397,6 +423,21 @@ export default function TenantAdminBrandingPage() {
               <span>{t('archiveTab')}</span>
               <span className="text-[10px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
                 {t('protectedBadge')}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('foodus')}
+              className={`pb-3 px-4 text-sm font-bold flex items-center gap-2 border-b-2 transition-all whitespace-nowrap ${
+                activeTab === 'foodus'
+                  ? 'border-sky-400 text-white'
+                  : 'border-transparent text-zinc-400 hover:text-white'
+              }`}
+            >
+              <PlugZap className="w-4 h-4 text-sky-400" />
+              <span>{language === 'ar' ? 'ربط Foodus POS' : 'Foodus POS'}</span>
+              <span className="text-[10px] bg-sky-500/15 text-sky-300 border border-sky-500/30 px-2 py-0.5 rounded-full font-mono">
+                API
               </span>
             </button>
           </div>
@@ -871,59 +912,60 @@ export default function TenantAdminBrandingPage() {
           {/* TAB 2: PRINTABLE STAND GENERATOR */}
           {activeTab === 'stand' && (
             <div className="max-w-xl mx-auto flex flex-col items-center">
-              <div className="w-full flex items-center justify-between mb-4">
+              <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <div>
-                  <h3 className="text-base font-bold text-white">معاينة ستاند الباركود للطاولة</h3>
-                  <p className="text-xs text-zinc-400">جاهز للطباعة على ورق مقوى مقاس A5 أو A6</p>
+                  <h3 className="text-base font-bold text-white">
+                    {language === 'ar' ? 'معاينة ستاند الباركود للطاولة' : 'Table QR Stand Preview'}
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    {language === 'ar' ? 'جاهز للطباعة على ورق مقوى مقاس A5 أو A6' : 'Print-ready for A5 or A6 cardstock'}
+                  </p>
                 </div>
                 <button
+                  type="button"
                   onClick={handlePrintStand}
-                  className="py-2.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs flex items-center gap-2 shadow-lg transition-all cursor-pointer"
+                  className="min-h-[42px] py-2.5 px-5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer shrink-0"
                 >
                   <Printer className="w-4 h-4" />
-                  <span>طباعة الستاند</span>
+                  <span>{language === 'ar' ? 'طباعة الستاند' : 'Print Stand'}</span>
                 </button>
               </div>
 
               {/* Base URL selector for printing */}
-              <div className="w-full bg-obsidian-surface border border-obsidian-border rounded-2xl p-3.5 mb-2 text-right">
-                <span className="text-xs font-bold text-zinc-300 block mb-2">رابط الموقع المطبوع داخل الباركود:</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="w-full bg-obsidian-surface border border-obsidian-border rounded-2xl p-3.5 mb-2 text-start space-y-2">
+                <label className="text-xs font-bold text-zinc-300 block">
+                  {language === 'ar' ? 'رابط الموقع المطبوع داخل الباركود:' : 'Printed QR Base URL:'}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    dir="ltr"
+                    value={activeBaseUrl}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setActiveBaseUrl(val);
+                      try {
+                        localStorage.setItem('chimer_base_url_override', val);
+                      } catch {}
+                    }}
+                    placeholder={origin || 'https://your-domain.com'}
+                    className="flex-1 min-w-0 bg-obsidian-card border border-obsidian-border rounded-xl px-3 py-2 text-base sm:text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
+                  />
                   <button
                     type="button"
                     onClick={() => {
-                      const url = 'http://192.168.100.12:3000';
-                      setActiveBaseUrl(url);
-                      localStorage.setItem('buzly_base_url_override', url);
+                      setActiveBaseUrl(origin);
+                      try {
+                        localStorage.removeItem('chimer_base_url_override');
+                      } catch {}
                     }}
-                    className={`p-2.5 rounded-xl border text-right transition-all text-xs flex items-center gap-2 ${
-                      activeBaseUrl === 'http://192.168.100.12:3000'
-                        ? 'bg-emerald-500/20 border-emerald-500 text-white font-bold'
-                        : 'bg-obsidian-card border-obsidian-border text-zinc-400'
-                    }`}
+                    className="px-3 py-2 rounded-xl bg-obsidian-card border border-obsidian-border text-zinc-300 hover:text-white text-xs font-semibold shrink-0 cursor-pointer"
                   >
-                    <Wifi className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>شبكة الواي فاي المحلية (192.168.100.12)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const url = 'https://buzly-smart-pager.vercel.app';
-                      setActiveBaseUrl(url);
-                      localStorage.setItem('buzly_base_url_override', url);
-                    }}
-                    className={`p-2.5 rounded-xl border text-right transition-all text-xs flex items-center gap-2 ${
-                      activeBaseUrl === 'https://buzly-smart-pager.vercel.app'
-                        ? 'bg-emerald-500/20 border-emerald-500 text-white font-bold'
-                        : 'bg-obsidian-card border-obsidian-border text-zinc-400'
-                    }`}
-                  >
-                    <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
-                    <span>رابط السحابة المباشر</span>
+                    {language === 'ar' ? 'تلقائي' : 'Auto'}
                   </button>
                 </div>
-                <p className="text-[10px] text-zinc-500 mt-2 font-mono dir-ltr truncate">
-                  الرابط المشفر: {tableStandUrl}
+                <p className="text-[10px] text-zinc-500 font-mono dir-ltr truncate">
+                  {tableStandUrl}
                 </p>
               </div>
 
@@ -987,6 +1029,16 @@ export default function TenantAdminBrandingPage() {
           {/* TAB 3: ENCRYPTED ORDERS ARCHIVE */}
           {activeTab === 'archive' && (
             <AdminOrdersArchive slug={slug} themeColor={themeColor} />
+          )}
+
+          {/* TAB 4: FOODUS POS & KDS INTEGRATION */}
+          {activeTab === 'foodus' && (
+            <FoodusIntegrationPanel
+              restaurant={restaurant}
+              onConfigUpdated={() => {
+                // Config is already saved server-side by FoodusIntegrationPanel
+              }}
+            />
           )}
         </main>
 

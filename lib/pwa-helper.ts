@@ -1,8 +1,7 @@
-// Browser Permissions, Service Worker, Web Push, and Screen WakeLock for Buzly
+// Browser Permissions, Service Worker, Web Push, and Screen WakeLock for Chimer
 
 export const DEFAULT_VAPID_PUBLIC_KEY =
-  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
-  'BPEhFElgcbeGL_YQ4svRzW5n174EW1MZL2rrTGD6IrrfuEB4qlp-gnHt2LA821tuRbU6Mlrd1JHvYAo2isHrl10';
+  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || '';
 
 export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -20,6 +19,7 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array {
 class PwaHelper {
   private wakeLockSentinel: WakeLockSentinel | null = null;
   private swRegistration: ServiceWorkerRegistration | null = null;
+  private visibilityListener: (() => void) | null = null;
 
   public isIOS(): boolean {
     if (typeof window === 'undefined') return false;
@@ -85,12 +85,14 @@ class PwaHelper {
   public async subscribeToWebPush(
     vapidKey: string = DEFAULT_VAPID_PUBLIC_KEY
   ): Promise<PushSubscription | null> {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    if (!vapidKey || typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
       return null;
     }
 
     try {
-      const reg = this.swRegistration || (await this.registerServiceWorker());
+      await this.registerServiceWorker();
+      const reg = await navigator.serviceWorker.ready;
+      this.swRegistration = reg;
       if (!reg) return null;
 
       // Check if already subscribed
@@ -125,16 +127,19 @@ class PwaHelper {
         this.wakeLockSentinel = null;
       });
 
-      // Auto-reacquire when returning to the tab
-      document.addEventListener('visibilitychange', async () => {
-        if (this.wakeLockSentinel === null && document.visibilityState === 'visible') {
-          try {
-            this.wakeLockSentinel = await navigator.wakeLock.request('screen');
-          } catch {
-            // Ignore
+      // Auto-reacquire when returning to the tab (single deduplicated listener)
+      if (!this.visibilityListener) {
+        this.visibilityListener = async () => {
+          if (this.wakeLockSentinel === null && document.visibilityState === 'visible') {
+            try {
+              this.wakeLockSentinel = await navigator.wakeLock.request('screen');
+            } catch {
+              // Ignore
+            }
           }
-        }
-      });
+        };
+        document.addEventListener('visibilitychange', this.visibilityListener);
+      }
 
       return true;
     } catch {
@@ -147,6 +152,10 @@ class PwaHelper {
   }
 
   public releaseWakeLock(): void {
+    if (this.visibilityListener) {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
+    }
     if (this.wakeLockSentinel) {
       this.wakeLockSentinel.release().catch(() => {});
       this.wakeLockSentinel = null;
@@ -166,7 +175,7 @@ class PwaHelper {
         (this.swRegistration as any).showNotification(title, {
           icon: '/icon-192.png',
           badge: '/icon-192.png',
-          tag: 'buzly-order-ready',
+          tag: 'chimer-order-ready',
           requireInteraction: true,
           vibrate: [500, 200, 500, 200, 800],
           ...options,
@@ -177,7 +186,7 @@ class PwaHelper {
       const notification = new Notification(title, {
         icon: '/icon-192.png',
         badge: '/icon-192.png',
-        tag: 'buzly-order-ready',
+        tag: 'chimer-order-ready',
         requireInteraction: true,
         ...options,
       });

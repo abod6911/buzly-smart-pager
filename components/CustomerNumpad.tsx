@@ -128,7 +128,7 @@ export const CustomerNumpad: React.FC<CustomerNumpadProps> = ({ activeOrders, sl
   return (
     <div className="w-full max-w-md mx-auto space-y-4">
       {/* Warm Editorial Tactile Keypad Card */}
-      <div className="bg-[#FFFDF9] border border-zinc-200/90 rounded-[28px] p-6 sm:p-7 shadow-[0_14px_40px_rgba(24,24,27,0.08)] text-center">
+      <div className="bg-[#FFFDF9] border border-zinc-200/90 rounded-[28px] p-5 sm:p-7 shadow-[0_14px_40px_rgba(24,24,27,0.08)] text-center">
         <p className="text-xs text-zinc-500 mb-3 font-semibold">{t('enterBillNumber')}</p>
 
         {/* Display Screen */}
@@ -242,7 +242,7 @@ export const CustomerNumpad: React.FC<CustomerNumpadProps> = ({ activeOrders, sl
                   const targetSlug = ord.restaurantSlug || slug || 'demo-cafe';
                   router.push(`/${targetSlug}/track/${encodeURIComponent(ord.orderNumber)}`);
                 }}
-                className="p-3 rounded-xl bg-[#FAF7F0] hover:bg-zinc-100 border border-zinc-200/80 text-right transition-all flex items-center justify-between group active:scale-95 cursor-pointer"
+                className="p-3 rounded-xl bg-[#FAF7F0] hover:bg-zinc-100 border border-zinc-200/80 text-start transition-all flex items-center justify-between group active:scale-95 cursor-pointer"
               >
                 <div>
                   <div className="font-mono tabular-nums font-extrabold text-lg text-zinc-950">

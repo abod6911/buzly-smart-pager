@@ -9,6 +9,7 @@ import React, {
   useMemo,
   useRef,
 } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   Order,
   OrderStatus,
@@ -20,7 +21,8 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { soundManager } from '@/lib/audio';
 import { SEED_RESTAURANTS } from '@/lib/restaurantStore';
 
-const STORAGE_ORDERS_KEY = 'buzly_multitenant_orders_v3';
+const STORAGE_ORDERS_KEY = 'chimer_orders_v4';
+const LEGACY_STORAGE_ORDERS_KEY = 'buzly_multitenant_orders_v3';
 const STORAGE_RESTAURANTS_KEY = 'buzly_multitenant_restaurants_v3';
 const BROADCAST_CHANNEL_NAME = 'buzly_realtime_queue_v3';
 
@@ -135,6 +137,7 @@ function safeParseStorage<T>(key: string, fallback: T): T {
 }
 
 export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const pathname = usePathname() || '/';
   const [orders, setOrders] = useState<Order[]>([]);
   const [restaurants, setRestaurants] = useState<Record<string, Restaurant>>({});
   const [isRestaurantsLoaded, setIsRestaurantsLoaded] = useState<boolean>(false);
@@ -148,6 +151,51 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const fetchedSlugsRef = useRef<Set<string>>(new Set());
   const tombstoneIdsRef = useRef<Set<string>>(new Set());
   const liveChannelsRef = useRef<Map<string, any>>(new Map());
+  const isSyncingRef = useRef<boolean>(false);
+
+  // Derive active route scope so '/', '/join', '/host' don't spam /api/orders or SSE
+  const routeScope = useMemo(() => {
+    const clean = pathname.split('?')[0];
+    if (clean === '/' || clean === '/join' || clean === '/host' || clean === '/onboard') {
+      return { shouldSyncOrders: false, slug: null as string | null, isStaffRoute: false };
+    }
+    if (clean === '/admin') {
+      return { shouldSyncOrders: true, slug: 'all', isStaffRoute: true };
+    }
+    if (clean === '/staff' || clean === '/debug') {
+      return { shouldSyncOrders: true, slug: 'demo-cafe', isStaffRoute: true };
+    }
+    if (clean.startsWith('/track')) {
+      return { shouldSyncOrders: true, slug: 'demo-cafe', isStaffRoute: false };
+    }
+    const parts = clean.split('/').filter(Boolean);
+    if (parts.length >= 2) {
+      const candidateSlug = parts[0].toLowerCase();
+      const section = parts[1].toLowerCase();
+      if (['staff', 'admin', 'tv', 'track'].includes(section)) {
+        return {
+          shouldSyncOrders: true,
+          slug: candidateSlug,
+          isStaffRoute: section === 'staff' || section === 'admin',
+        };
+      }
+    }
+    return { shouldSyncOrders: false, slug: null as string | null, isStaffRoute: false };
+  }, [pathname]);
+
+  // Clean up subscribed Supabase live channels on unmount
+  useEffect(() => {
+    return () => {
+      if (supabase) {
+        liveChannelsRef.current.forEach((ch) => {
+          try {
+            supabase?.removeChannel(ch);
+          } catch {}
+        });
+      }
+      liveChannelsRef.current.clear();
+    };
+  }, []);
 
   // 1.5 Persistent Pre-Warmed Supabase Realtime Broadcast Channels (Zero-Latency Dispatch <100ms)
   const getOrCreateLiveChannel = useCallback((slug: string) => {
@@ -260,15 +308,12 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setRestaurants({ ...SEED_RESTAURANTS });
       }
 
-      const storedOrders = safeParseStorage<Order[] | null>(
-        STORAGE_ORDERS_KEY,
-        null
-      );
-      if (Array.isArray(storedOrders)) {
-        setOrders(storedOrders);
-      } else {
-        setOrders([]);
-      }
+      // Clear legacy cached orders so stale/ghost orders never appear on startup
+      try {
+        localStorage.removeItem(LEGACY_STORAGE_ORDERS_KEY);
+        localStorage.removeItem(STORAGE_ORDERS_KEY);
+      } catch {}
+      setOrders([]);
 
       // Background sync all restaurants from server store without premature flag flipping
       fetch('/api/restaurants')
@@ -313,27 +358,36 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           channelRef.current.postMessage(event);
         }
 
-        // Cross-device Server Memory Bridge Sync with automatic retry wrapper
-        retryWithBackoff(async () => {
-          const res = await fetch('/api/orders', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              action: event.type,
-              order: event.order,
-              orderId: event.orderId,
-              orderNumber: event.orderNumber,
-              restaurantSlug: event.restaurantSlug || 'demo-cafe',
-              restaurant_slug: event.restaurantSlug || 'demo-cafe',
-              feedback: event.feedback,
-              orders: safeOrders,
-            }),
+        // Only sync order events to /api/orders (restaurant events use /api/restaurants)
+        const skipOrdersPost =
+          event.type === 'RESTAURANT_CREATED' ||
+          event.type === 'RESTAURANT_UPDATED' ||
+          event.type === 'RESTAURANT_DELETED';
+
+        if (!skipOrdersPost) {
+          retryWithBackoff(async () => {
+            const res = await fetch('/api/orders', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: event.type,
+                order: event.order,
+                orderId: event.orderId,
+                orderNumber: event.orderNumber,
+                restaurantSlug: event.restaurantSlug || 'demo-cafe',
+                restaurant_slug: event.restaurantSlug || 'demo-cafe',
+                feedback: event.feedback,
+                subscription: event.order?.pushSubscription,
+                orders: event.type === 'QUEUE_SYNC' ? safeOrders : undefined,
+              }),
+            });
+            if (res.status === 401 || res.status === 400) return res; // Don't retry auth/validation failures
+            if (!res.ok) throw new Error('Failed to post to /api/orders');
+            return res;
+          }).catch((err) => {
+            console.warn('Background sync retry exhausted:', err);
           });
-          if (!res.ok) throw new Error('Failed to post to /api/orders');
-          return res;
-        }).catch((err) => {
-          console.warn('Background sync retry exhausted:', err);
-        });
+        }
       }
     },
     []
@@ -584,12 +638,9 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const handleOnline = () => {
       setNetworkStatus('connected');
-      if (typeof window !== 'undefined') {
-        const timeout = setTimeout(() => {
-          syncNow();
-        }, 500);
-        return () => clearTimeout(timeout);
-      }
+      setTimeout(() => {
+        syncNow();
+      }, 500);
     };
     const handleOffline = () => {
       setNetworkStatus('offline');
@@ -605,13 +656,20 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // 3.1 Hybrid Dual-Sync Engine (Cross-Device Server Heartbeat + WebSocket Fallback)
+  // 3.1 Hybrid Dual-Sync Engine (Scoped to active route slug, with in-flight guard)
   const syncNow = useCallback(async () => {
+    if (!routeScope.shouldSyncOrders || isSyncingRef.current) return;
+    isSyncingRef.current = true;
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 4500);
 
-      const res = await fetch('/api/orders', {
+      const url =
+        routeScope.slug && routeScope.slug !== 'all'
+          ? `/api/orders?slug=${encodeURIComponent(routeScope.slug)}`
+          : '/api/orders';
+
+      const res = await fetch(url, {
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -621,48 +679,59 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setNetworkStatus('connected');
         const data = await res.json();
         if (data && Array.isArray(data.orders)) {
+          const safePrev = Array.isArray(ordersRef.current) ? ordersRef.current : [];
+          const serverOrders: Order[] = data.orders;
+          const nowTime = Date.now();
+          let detectedReadyEvent: QueueRealtimeEvent | null = null;
+
+          // Detect newly ready / re-pinged orders OUTSIDE state updater (pure React)
+          for (const newOrd of serverOrders) {
+            const prevOrd = safePrev.find(
+              (p) =>
+                p.id === newOrd.id ||
+                (p.orderNumber === newOrd.orderNumber &&
+                  (p.restaurantSlug || p.restaurant_slug || '').toLowerCase() ===
+                    (newOrd.restaurantSlug || newOrd.restaurant_slug || '').toLowerCase())
+            );
+            const readyEpoch = new Date(newOrd.readyAt || newOrd.createdAt || nowTime).getTime();
+            const isReadyFresh = nowTime - readyEpoch < 30 * 60 * 1000;
+
+            if (
+              prevOrd &&
+              isReadyFresh &&
+              ((prevOrd.status === 'preparing' && newOrd.status === 'ready') ||
+                newOrd.rePingCount > (prevOrd.rePingCount || 0))
+            ) {
+              detectedReadyEvent = {
+                type:
+                  prevOrd.status === 'preparing' && newOrd.status === 'ready'
+                    ? 'ORDER_READY'
+                    : 'ORDER_REPING',
+                restaurantSlug: newOrd.restaurantSlug,
+                orderId: newOrd.id,
+                orderNumber: newOrd.orderNumber,
+                order: newOrd,
+                timestamp: Date.now(),
+                sourceTabId: 'heartbeat-sync',
+              };
+            }
+          }
+
           setOrders((prev) => {
-            const safePrev = Array.isArray(prev) ? prev : [];
-            const serverOrders: Order[] = data.orders;
+            const currentPrev = Array.isArray(prev) ? prev : [];
+            const activeSlugScope =
+              routeScope.slug && routeScope.slug !== 'all'
+                ? routeScope.slug.toLowerCase().trim()
+                : null;
+            const optimisticCutoff = Date.now() - 15 * 1000;
 
-            // Self-healing: Detect if an order moved to 'ready' or was re-pinged while device was asleep
-            // Strictly check freshness: never trigger ready chime if ready status is older than 30 minutes
-            const nowTime = Date.now();
-            serverOrders.forEach((newOrd: Order) => {
-              const prevOrd = safePrev.find(
-                (p) =>
-                  p.id === newOrd.id ||
-                  (p.orderNumber === newOrd.orderNumber &&
-                    (p.restaurantSlug || p.restaurant_slug || '').toLowerCase() ===
-                      (newOrd.restaurantSlug || newOrd.restaurant_slug || '').toLowerCase())
-              );
-              const readyEpoch = new Date(newOrd.readyAt || newOrd.createdAt || nowTime).getTime();
-              const isReadyFresh = (nowTime - readyEpoch) < (30 * 60 * 1000);
-
-              if (
-                prevOrd &&
-                isReadyFresh &&
-                ((prevOrd.status === 'preparing' && newOrd.status === 'ready') ||
-                  (newOrd.rePingCount > (prevOrd.rePingCount || 0)))
-              ) {
-                setLastEvent({
-                  type:
-                    prevOrd.status === 'preparing' && newOrd.status === 'ready'
-                      ? 'ORDER_READY'
-                      : 'ORDER_REPING',
-                  restaurantSlug: newOrd.restaurantSlug,
-                  orderId: newOrd.id,
-                  orderNumber: newOrd.orderNumber,
-                  order: newOrd,
-                  timestamp: Date.now(),
-                  sourceTabId: 'heartbeat-sync',
-                });
+            // Expire stale optimistic entries older than 15s and clear any confirmed by server
+            for (const [id, p] of Array.from(pendingOptimisticOrdersRef.current.entries())) {
+              const pCreated = new Date(p.createdAt || p.created_at || 0).getTime();
+              if (pCreated < optimisticCutoff) {
+                pendingOptimisticOrdersRef.current.delete(id);
+                continue;
               }
-            });
-
-            // Preserve pending optimistic orders that server hasn't committed yet
-            const pendingList = Array.from(pendingOptimisticOrdersRef.current.values());
-            for (const p of pendingList) {
               const pSlug = (p.restaurantSlug || p.restaurant_slug || '').toLowerCase();
               const existsOnServer = serverOrders.some(
                 (so) =>
@@ -671,73 +740,43 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   (so.status === 'preparing' || so.status === 'ready')
               );
               if (existsOnServer) {
-                pendingOptimisticOrdersRef.current.delete(p.id);
+                pendingOptimisticOrdersRef.current.delete(id);
               }
             }
 
-            // Smart CRDT-like State Merger: Never delete active orders when polling cold serverless lambdas
+            // Server is authoritative for the active route scope
             const map = new Map<string, Order>();
-            const sixHoursAgo = Date.now() - 6 * 60 * 60 * 1000;
 
-            // 1. Seed with active local orders so empty/partial serverless polling responses never wipe them out
-            for (const local of safePrev) {
-              if (!local || tombstoneIdsRef.current.has(local.id)) continue;
-              const createdTime = new Date(local.createdAt || local.created_at || Date.now()).getTime();
-              if (local.status === 'preparing' || local.status === 'ready' || createdTime > sixHoursAgo) {
-                map.set(local.id, local);
+            // Keep cached orders ONLY for other tenants when scoped to a single slug
+            if (activeSlugScope) {
+              for (const local of currentPrev) {
+                if (!local || tombstoneIdsRef.current.has(local.id)) continue;
+                const localSlug = (local.restaurantSlug || local.restaurant_slug || '').toLowerCase().trim();
+                if (localSlug !== activeSlugScope) {
+                  map.set(local.id, local);
+                }
               }
             }
 
-            // 2. Keep unconfirmed optimistic additions
-            for (const p of Array.from(pendingOptimisticOrdersRef.current.values())) {
-              if (p && !tombstoneIdsRef.current.has(p.id)) {
-                map.set(p.id, p);
-              }
-            }
-
-            // 3. Overlay server orders
+            // Load authoritative server orders
             for (const incoming of serverOrders) {
               if (!incoming || tombstoneIdsRef.current.has(incoming.id)) continue;
+              map.set(incoming.id, incoming);
+            }
 
-              let matchingKey: string | null = null;
-              if (map.has(incoming.id)) {
-                matchingKey = incoming.id;
-              } else {
-                const incSlug = (incoming.restaurantSlug || incoming.restaurant_slug || '').toLowerCase();
-                for (const [key, val] of map.entries()) {
-                  const valSlug = (val.restaurantSlug || val.restaurant_slug || '').toLowerCase();
-                  // Only match by orderNumber against active orders (or same status) so old completed orders never swallow a newly created order with the same number
-                  const bothActive =
-                    (val.status === 'preparing' || val.status === 'ready') &&
-                    (incoming.status === 'preparing' || incoming.status === 'ready');
-                  if (val.orderNumber === incoming.orderNumber && valSlug === incSlug && bothActive) {
-                    matchingKey = key;
-                    break;
-                  }
-                }
-              }
-
-              if (matchingKey) {
-                const prev = map.get(matchingKey)!;
-                if (matchingKey !== incoming.id) {
-                  map.delete(matchingKey);
-                }
-                // Status resolution: if local was already marked 'ready' or 'completed' for the SAME order, do not downgrade
-                let resolvedStatus = incoming.status;
-                if (prev.status === 'ready' && incoming.status === 'preparing') {
-                  resolvedStatus = 'ready';
-                } else if (prev.status === 'completed' && incoming.status !== 'completed' && prev.id === incoming.id) {
-                  resolvedStatus = 'completed';
-                }
-
-                map.set(incoming.id, {
-                  ...prev,
-                  ...incoming,
-                  status: resolvedStatus,
-                  rePingCount: Math.max(prev.rePingCount || 0, incoming.rePingCount || 0),
-                });
-              } else {
-                map.set(incoming.id, incoming);
+            // Overlay only fresh (<15s) in-flight optimistic additions
+            for (const p of Array.from(pendingOptimisticOrdersRef.current.values())) {
+              if (!p || tombstoneIdsRef.current.has(p.id)) continue;
+              const pSlug = (p.restaurantSlug || p.restaurant_slug || '').toLowerCase().trim();
+              if (activeSlugScope && pSlug !== activeSlugScope) continue;
+              const alreadyPresent = Array.from(map.values()).some(
+                (existing) =>
+                  (existing.restaurantSlug || existing.restaurant_slug || '').toLowerCase().trim() === pSlug &&
+                  existing.orderNumber === p.orderNumber &&
+                  (existing.status === 'preparing' || existing.status === 'ready')
+              );
+              if (!alreadyPresent) {
+                map.set(p.id, p);
               }
             }
 
@@ -747,7 +786,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               return timeB - timeA;
             });
 
-            const prevDigest = safePrev.map((o) => `${o.id}-${o.status}-${o.rePingCount}`).join('|');
+            const prevDigest = currentPrev.map((o) => `${o.id}-${o.status}-${o.rePingCount}`).join('|');
             const nextDigest = merged.map((o: Order) => `${o.id}-${o.status}-${o.rePingCount}`).join('|');
             if (prevDigest !== nextDigest) {
               try {
@@ -755,24 +794,31 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               } catch {}
               return merged;
             }
-            return safePrev;
+            return currentPrev;
           });
+
+          if (detectedReadyEvent) {
+            setLastEvent(detectedReadyEvent);
+          }
         }
       } else {
         setNetworkStatus('reconnecting');
       }
     } catch {
       setNetworkStatus('reconnecting');
+    } finally {
+      isSyncingRef.current = false;
     }
-  }, []);
+  }, [routeScope.shouldSyncOrders, routeScope.slug]);
 
-  // Realtime Server-Sent Events (SSE) Cross-Device Push Engine (<15ms)
+  // Realtime Server-Sent Events (SSE) Cross-Device Push Engine (<15ms), strictly scoped to route
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !routeScope.shouldSyncOrders) return;
 
     let es: EventSource | null = null;
     try {
-      es = new EventSource('/api/orders/stream?slug=all');
+      const slugQuery = routeScope.slug || 'all';
+      es = new EventSource(`/api/orders/stream?slug=${encodeURIComponent(slugQuery)}`);
 
       es.onmessage = (event) => {
         try {
@@ -797,15 +843,15 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       if (es) es.close();
     };
-  }, [syncNow]);
+  }, [routeScope.shouldSyncOrders, routeScope.slug, syncNow]);
 
-  // Active 1.5-second heartbeat polling fallback
+  // Calm 5-second heartbeat polling fallback (SSE handles <15ms instant updates)
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !routeScope.shouldSyncOrders) return;
     syncNow();
-    const interval = setInterval(syncNow, 1500);
+    const interval = setInterval(syncNow, 5000);
     return () => clearInterval(interval);
-  }, [syncNow]);
+  }, [routeScope.shouldSyncOrders, syncNow]);
 
   // Background Tab & Lock-Screen Reconnection Recovery (visibilitychange & focus)
   useEffect(() => {
@@ -890,26 +936,25 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         sourceTabId: tabIdRef.current,
       }, nextRestaurants);
 
-      if (isSupabaseConfigured() && supabase) {
-        supabase
-          .from('restaurants')
-          .upsert({
-            slug: cleanSlug,
-            name: updated.name,
-            logo_url: updated.logoUrl,
-            theme_color: updated.themeColor,
-            staff_pin: updated.staffPin,
-            whatsapp_fallback_enabled: updated.whatsappFallbackEnabled,
-          })
-          .then();
-      }
-
-      // Sync with Next.js server store
-      fetch('/api/restaurants', {
+      // Sync with server store (server persists to Supabase safely with auth)
+      const res = await fetch('/api/restaurants', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restaurant: updated }),
-      }).catch(() => {});
+      });
+      if (res.ok) {
+        const resData = await res.json().catch(() => null);
+        if (resData?.posIntegration) {
+          setRestaurants((prev) => ({
+            ...prev,
+            [cleanSlug]: {
+              ...(prev[cleanSlug] || updated),
+              posIntegration: resData.posIntegration,
+              posEnabled: Boolean(resData.posIntegration.enabled),
+            },
+          }));
+        }
+      }
     },
     [getRestaurant, orders, restaurants, saveAndBroadcast]
   );
@@ -941,21 +986,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         nextRestaurants
       );
 
-      if (isSupabaseConfigured() && supabase) {
-        supabase
-          .from('restaurants')
-          .insert({
-            slug,
-            name: newRest.name,
-            logo_url: newRest.logoUrl,
-            theme_color: newRest.themeColor,
-            staff_pin: newRest.staffPin,
-            whatsapp_fallback_enabled: newRest.whatsappFallbackEnabled,
-          })
-          .then();
-      }
-
-      // Sync with Next.js server store
+      // Sync with server store (server persists to Supabase safely with auth)
       fetch('/api/restaurants', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -988,12 +1019,7 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         nextRestaurants
       );
 
-      if (isSupabaseConfigured() && supabase) {
-        supabase.from('restaurants').delete().eq('slug', cleanSlug).then();
-        supabase.from('orders_queue').delete().eq('restaurant_slug', cleanSlug).then();
-      }
-
-      // Sync deletion with Next.js server store
+      // Sync deletion with server store (server deletes from Supabase safely with auth)
       fetch('/api/restaurants', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1145,44 +1171,12 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 return updated;
               });
             }
+          } else {
+            pendingOptimisticOrdersRef.current.delete(tempId);
+            setOrders((prev) => (Array.isArray(prev) ? prev.filter((o) => o.id !== tempId) : []));
           }
         } catch (err) {
           console.warn('API POST order failed, keeping optimistic order:', err);
-        }
-
-        // Supabase insert if active
-        if (isSupabaseConfigured() && supabase) {
-          try {
-            const { data, error } = await supabase
-              .from('orders_queue')
-              .insert({
-                order_number: optimisticOrder.orderNumber,
-                restaurant_slug: slug,
-                restaurant_id: rest?.id,
-                customer_phone: optimisticOrder.customerPhone,
-                notes: optimisticOrder.notes,
-                status: 'preparing',
-                estimated_mins: optimisticOrder.estimatedMinutes,
-              })
-              .select()
-              .single();
-
-            if (!error && data && data.id) {
-              pendingOptimisticOrdersRef.current.delete(tempId);
-              setOrders((prev) => {
-                const safe = Array.isArray(prev) ? prev : [];
-                const updated = safe.map((o) =>
-                  o.id === tempId ? { ...o, id: data.id } : o
-                );
-                try {
-                  localStorage.setItem(STORAGE_ORDERS_KEY, JSON.stringify(updated));
-                } catch {}
-                return updated;
-              });
-            }
-          } catch (err) {
-            console.warn('Supabase insert queued:', err);
-          }
         }
       })();
 
@@ -1295,12 +1289,13 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }),
       }).catch((err) => console.warn('Signal B (API PATCH) error:', err));
 
-      // Signal C: Web Push Notification with keepalive
+      // Signal C: Web Push Notification with keepalive (scoped by restaurantSlug)
       const signalC = fetch('/api/push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         keepalive: true,
         body: JSON.stringify({
+          restaurantSlug: targetSlug,
           orderNumber: targetOrder.orderNumber,
           title: `طلبك #${targetOrder.orderNumber} جاهز للاستلام! 🍔 (${rest?.name || targetSlug})`,
           body: 'تفضل بالتوجه إلى الكاونتر لاستلام وجبتك وهي ساخنة ولذيذة.',
@@ -1308,21 +1303,6 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           subscription: targetOrder.pushSubscription,
         }),
       }).catch((err) => console.warn('Signal C (Web Push) error:', err));
-
-      // Parallel direct Supabase DB write if active
-      if (isSupabaseConfigured() && supabase) {
-        Promise.resolve(
-          supabase
-            .from('orders_queue')
-            .update({
-              status: 'ready',
-              ready_at: nowIso,
-              last_ping_at: nowIso,
-            })
-            .eq('order_number', targetOrder.orderNumber)
-            .eq('restaurant_slug', targetSlug)
-        ).catch(() => {});
-      }
 
       // Fire and forget - never blocks cashier UI!
       Promise.allSettled([signalA, signalB, signalC]);
@@ -1431,12 +1411,13 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }),
       }).catch((err) => console.warn('Signal B (API PATCH) error:', err));
 
-      // Signal C: Web Push Notification with keepalive
+      // Signal C: Web Push Notification with keepalive (scoped by restaurantSlug)
       const signalC = fetch('/api/push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         keepalive: true,
         body: JSON.stringify({
+          restaurantSlug: targetSlug,
           orderNumber: targetOrder.orderNumber,
           title: `تذكير: طلبك #${targetOrder.orderNumber} بانتظارك! 🔔 (${rest?.name || targetSlug})`,
           body: 'يرجى مراجعة الكاونتر لاستلام طلبك.',
@@ -1444,19 +1425,6 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           subscription: targetOrder.pushSubscription,
         }),
       }).catch((err) => console.warn('Signal C (Web Push) error:', err));
-
-      if (isSupabaseConfigured() && supabase) {
-        Promise.resolve(
-          supabase
-            .from('orders_queue')
-            .update({
-              ping_count: targetOrder.rePingCount,
-              last_ping_at: nowIso,
-            })
-            .eq('order_number', targetOrder.orderNumber)
-            .eq('restaurant_slug', targetSlug)
-        ).catch(() => {});
-      }
 
       Promise.allSettled([signalA, signalB, signalC]);
     },
@@ -1670,40 +1638,35 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [saveAndBroadcast]
   );
 
-  // 9c. Automatic Daily Midnight / Morning Rollover (Resets to 0 for the new day)
+  // 9c. Automatic Daily Midnight / Morning Rollover — STRICTLY gated to unlocked staff/admin sessions!
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !routeScope.isStaffRoute || !routeScope.slug || routeScope.slug === 'all') {
+      return;
+    }
+
+    const activeSlug = routeScope.slug;
 
     const checkDailyRollover = () => {
+      const isUnlocked = sessionStorage.getItem(`chimer_tab_unlocked_${activeSlug}`) === 'true';
+      if (!isUnlocked) return;
+
       const today = new Date().toISOString().split('T')[0];
-      const currentOrders = Array.isArray(ordersRef.current) ? ordersRef.current : [];
+      const lastRollover = localStorage.getItem(`chimer_rollover_${activeSlug}`);
+      if (!lastRollover) {
+        localStorage.setItem(`chimer_rollover_${activeSlug}`, today);
+        return;
+      }
 
-      const slugs = new Set<string>();
-      currentOrders.forEach((o) => {
-        const s = (o.restaurantSlug || o.restaurant_slug || '').toLowerCase().trim();
-        if (s) slugs.add(s);
-      });
-      slugs.add('demo-cafe');
-
-      slugs.forEach((slug) => {
-        const lastRollover = localStorage.getItem(`chimer_rollover_${slug}`);
-        if (!lastRollover) {
-          // Initialize for current shift
-          localStorage.setItem(`chimer_rollover_${slug}`, today);
-          return;
-        }
-
-        if (lastRollover < today) {
-          console.log(`[CHIMER] New day rollover triggered for ${slug} (${lastRollover} -> ${today}). Archiving past orders.`);
-          startNewDay(slug);
-        }
-      });
+      if (lastRollover < today) {
+        console.log(`[CHIMER] New day rollover triggered for ${activeSlug} (${lastRollover} -> ${today}).`);
+        startNewDay(activeSlug);
+      }
     };
 
     checkDailyRollover();
     const interval = setInterval(checkDailyRollover, 60 * 1000);
     return () => clearInterval(interval);
-  }, [startNewDay]);
+  }, [routeScope.isStaffRoute, routeScope.slug, startNewDay]);
 
   // 10. Action: Cancel Order
   const cancelOrder = useCallback(
@@ -1725,19 +1688,11 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return true;
       });
 
-      if (deletedNum && deletedSlug && isSupabaseConfigured() && supabase) {
-        supabase
-          .from('orders_queue')
-          .delete()
-          .eq('order_number', deletedNum)
-          .eq('restaurant_slug', deletedSlug)
-          .then();
-      }
-
       saveAndBroadcast(next, {
         type: 'ORDER_CANCELLED',
         restaurantSlug: deletedSlug,
         orderId,
+        orderNumber: deletedNum,
         timestamp: Date.now(),
         sourceTabId: tabIdRef.current,
       });
@@ -1763,24 +1718,21 @@ export const QueueProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return ord;
       });
 
-      saveAndBroadcast(next, {
-        type: 'PUSH_REGISTERED',
-        restaurantSlug: slug,
-        orderNumber: cleanNum,
-        timestamp: Date.now(),
-        sourceTabId: tabIdRef.current,
-      });
+      // Persist push subscription cleanly via /api/orders
+      fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'PUSH_REGISTERED',
+          restaurantSlug: slug,
+          orderNumber: cleanNum,
+          subscription: sub,
+        }),
+      }).catch(() => {});
 
-      if (isSupabaseConfigured() && supabase) {
-        supabase
-          .from('orders_queue')
-          .update({ push_subscription: sub })
-          .eq('order_number', cleanNum)
-          .eq('restaurant_slug', slug)
-          .then();
-      }
+      setOrders(next);
     },
-    [saveAndBroadcast]
+    []
   );
 
   // 12. Action: Revert order back to preparing

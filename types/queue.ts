@@ -17,6 +17,30 @@ export interface OrderFeedback {
   submittedAt: string;
 }
 
+export interface FoodusPosConfig {
+  enabled: boolean;
+  branchId?: string;
+  apiKey: string;
+  webhookSecret: string;
+  callbackUrl?: string;
+  autoReadyOnKitchenDone?: boolean;
+  defaultEstimatedMinutes?: number;
+  lastSyncAt?: string;
+}
+
+export interface FoodusWebhookLogEntry {
+  id: string;
+  restaurantSlug: string;
+  event: string;
+  orderNumber?: string;
+  externalOrderId?: string;
+  status: 'success' | 'error' | 'ignored';
+  direction: 'inbound' | 'outbound';
+  httpStatus: number;
+  message: string;
+  receivedAt: string;
+}
+
 export interface Restaurant {
   id: string;
   slug: string;
@@ -30,6 +54,8 @@ export interface Restaurant {
   createdAt: string;
   isPaused?: boolean;
   notes?: string;
+  posIntegration?: FoodusPosConfig;
+  posEnabled?: boolean;
 }
 
 export interface Order {
@@ -39,6 +65,8 @@ export interface Order {
   restaurant_slug?: string;
   restaurantId?: string;
   restaurant_id?: string;
+  externalOrderId?: string;
+  source?: 'manual' | 'foodus';
   customerName?: string;
   customerPhone?: string;
   notes?: string;

@@ -2,7 +2,6 @@ import { NextRequest } from 'next/server';
 import { registerSSEClient, SSEClient } from '@/lib/sse-broker';
 
 export const dynamic = 'force-dynamic';
-export const runtime = 'nodejs';
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -11,6 +10,22 @@ export async function GET(req: NextRequest) {
   const rawOrderNumber = searchParams.get('orderNumber')?.trim();
 
   let unregister: (() => void) | null = null;
+  let keepAliveInterval: ReturnType<typeof setInterval> | null = null;
+  let closed = false;
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (keepAliveInterval) {
+      clearInterval(keepAliveInterval);
+      keepAliveInterval = null;
+    }
+    if (unregister) {
+      unregister();
+      unregister = null;
+    }
+  };
+
   const clientId = `sse_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
   const stream = new ReadableStream({
@@ -25,31 +40,31 @@ export async function GET(req: NextRequest) {
 
       unregister = registerSSEClient(client);
 
-      // Send immediate connection confirmation packet
+      const encoder = new TextEncoder();
       const welcome = `data: ${JSON.stringify({ type: 'CONNECTED', clientId, timestamp: Date.now() })}\n\n`;
-      controller.enqueue(new TextEncoder().encode(welcome));
+      controller.enqueue(encoder.encode(welcome));
 
-      // Periodic keep-alive comment so proxy/mobile carrier doesn't close TCP connection
-      const keepAliveInterval = setInterval(() => {
+      keepAliveInterval = setInterval(() => {
+        if (closed) {
+          cleanup();
+          return;
+        }
         try {
-          controller.enqueue(new TextEncoder().encode(': keep-alive\n\n'));
+          controller.enqueue(encoder.encode(': keep-alive\n\n'));
         } catch {
-          clearInterval(keepAliveInterval);
+          cleanup();
         }
       }, 15000);
 
-      // Store interval on controller if needed
-      (controller as unknown as { _keepAlive?: NodeJS.Timeout })._keepAlive = keepAliveInterval;
+      req.signal.addEventListener('abort', () => {
+        cleanup();
+        try {
+          controller.close();
+        } catch {}
+      });
     },
-    cancel(controller) {
-      const customCtrl = controller as unknown as { _keepAlive?: NodeJS.Timeout };
-      if (customCtrl._keepAlive) {
-        clearInterval(customCtrl._keepAlive);
-      }
-      if (unregister) {
-        unregister();
-        unregister = null;
-      }
+    cancel() {
+      cleanup();
     },
   });
 

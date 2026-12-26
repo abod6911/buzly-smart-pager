@@ -86,38 +86,43 @@ function TenantCustomerTrackerInner() {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [feedbackSent, setFeedbackSent] = useState<boolean>(false);
 
-  // 1. Instant Audio Pre-Decoding & Silent Hardware Warm-Up
+  // 1. Instant Audio Pre-Decoding & One-Time Silent Hardware Warm-Up
+  const hasUnlockedPushRef = useRef<boolean>(false);
   useEffect(() => {
-    // Keep AudioContext warm immediately on mount
     soundManager.warmUp();
     if (typeof window !== 'undefined') {
       setIsAudioUnlocked(soundManager.isAudioUnlocked());
     }
 
-    const unlockSilently = async () => {
+    const unlockOnce = async () => {
       await soundManager.unlock();
       soundManager.startSilentKeepAlive();
       setIsAudioUnlocked(true);
-      const perm = await pwaHelper.requestNotificationPermission().catch(() => 'denied');
-      if (perm === 'granted') {
-        const sub = await pwaHelper.subscribeToWebPush(DEFAULT_VAPID_PUBLIC_KEY);
-        if (sub) {
-          const serialized: PushSubscriptionData = JSON.parse(JSON.stringify(sub));
-          registerPushSubscription(decodedOrderNumber, serialized, slug).catch(() => {});
+      if (hasUnlockedPushRef.current) return;
+      hasUnlockedPushRef.current = true;
+
+      if (DEFAULT_VAPID_PUBLIC_KEY) {
+        const perm = await pwaHelper.requestNotificationPermission().catch(() => 'denied');
+        if (perm === 'granted') {
+          const sub = await pwaHelper.subscribeToWebPush(DEFAULT_VAPID_PUBLIC_KEY);
+          if (sub) {
+            const serialized: PushSubscriptionData = JSON.parse(JSON.stringify(sub));
+            registerPushSubscription(decodedOrderNumber, serialized, slug).catch(() => {});
+          }
         }
       }
     };
 
-    window.addEventListener('pointerdown', unlockSilently);
-    window.addEventListener('touchstart', unlockSilently);
-    window.addEventListener('click', unlockSilently);
+    window.addEventListener('pointerdown', unlockOnce, { once: true, passive: true });
+    window.addEventListener('touchstart', unlockOnce, { once: true, passive: true });
+    window.addEventListener('click', unlockOnce, { once: true });
 
     return () => {
-      window.removeEventListener('pointerdown', unlockSilently);
-      window.removeEventListener('touchstart', unlockSilently);
-      window.removeEventListener('click', unlockSilently);
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('touchstart', unlockOnce);
+      window.removeEventListener('click', unlockOnce);
     };
-  }, []);
+  }, [decodedOrderNumber, slug, registerPushSubscription]);
 
   // Screen WakeLock to prevent phone sleep & CPU/Timer throttling while tracking
   useEffect(() => {
@@ -192,10 +197,18 @@ function TenantCustomerTrackerInner() {
             );
 
             syncNow().catch(() => {});
-          } else if (matches && data.type === 'ORDER_COMPLETED') {
-            setOverrideOrder((prev) => (prev ? { ...prev, status: 'completed' } : null));
+          } else if (matches && (data.type === 'ORDER_COMPLETED' || data.type === 'ORDER_CANCELLED')) {
+            const nextStatus: OrderStatus = data.type === 'ORDER_CANCELLED' ? 'cancelled' : 'completed';
+            setOverrideOrder((prev) =>
+              prev
+                ? { ...prev, status: nextStatus }
+                : orderRef.current
+                ? { ...orderRef.current, status: nextStatus }
+                : null
+            );
             setAlarmActive(false);
             soundManager.stopReadyAlarm();
+            soundManager.stopHaptic();
             syncNow().catch(() => {});
           }
         } catch (err) {
@@ -282,20 +295,23 @@ function TenantCustomerTrackerInner() {
     channel.on('broadcast', { event: 'ORDER_CALL' }, handleBroadcast);
   }, [slug, decodedOrderNumber, warmupLiveChannel, getOrCreateLiveChannel, syncNow]);
 
-  // 2. Ultra-Fast High-Frequency Heartbeat Poll (200ms Direct Poll until completed)
+  // 2. Calm Fallback Heartbeat Poll (3.5s, with in-flight guard; SSE + Realtime deliver <50ms)
   useEffect(() => {
-    if (order?.status === 'completed' || !decodedOrderNumber) return;
+    if (order?.status === 'completed' || order?.status === 'cancelled' || !decodedOrderNumber) return;
 
     let isCancelled = false;
+    let isFetching = false;
 
     const pollOrder = async () => {
+      if (isFetching || isCancelled) return;
+      isFetching = true;
       try {
         const res = await fetch(
           `/api/orders?slug=${encodeURIComponent(slug)}&orderNumber=${encodeURIComponent(decodedOrderNumber)}&t=${Date.now()}`,
           {
             cache: 'no-store',
             headers: {
-              'Pragma': 'no-cache',
+              Pragma: 'no-cache',
               'Cache-Control': 'no-store, no-cache, must-revalidate',
             },
           }
@@ -342,36 +358,42 @@ function TenantCustomerTrackerInner() {
 
             pwaHelper.showSystemNotification(
               isNewPing
-                ? `تذكير: طلبك #${decodedOrderNumber} جاهز للاستلام! 🔔 (${restaurantRef.current?.name || slug})`
-                : `طلبك #${decodedOrderNumber} جاهز للاستلام! 🍔 (${restaurantRef.current?.name || slug})`,
+                ? language === 'ar'
+                  ? `تذكير: طلبك #${decodedOrderNumber} جاهز للاستلام! (${restaurantRef.current?.name || slug})`
+                  : `Reminder: Order #${decodedOrderNumber} is ready! (${restaurantRef.current?.name || slug})`
+                : language === 'ar'
+                ? `طلبك #${decodedOrderNumber} جاهز للاستلام! (${restaurantRef.current?.name || slug})`
+                : `Order #${decodedOrderNumber} is ready! (${restaurantRef.current?.name || slug})`,
               {
-                body: 'تفضل بالتوجه إلى الكاونتر لاستلام وجبتك وهي ساخنة ولذيذة.',
+                body:
+                  language === 'ar'
+                    ? 'تفضل بالتوجه إلى الكاونتر لاستلام طلبك.'
+                    : 'Please head to the counter to pick up your order.',
               }
             );
-
-            syncNow().catch(() => {});
           }
-        } else if (remoteOrder.status === 'completed') {
-          if (currentOrd.status !== 'completed') {
+        } else if (remoteOrder.status === 'completed' || remoteOrder.status === 'cancelled') {
+          if (currentOrd.status !== remoteOrder.status) {
             setOverrideOrder(remoteOrder);
             setAlarmActive(false);
             soundManager.stopReadyAlarm();
-            syncNow().catch(() => {});
+            soundManager.stopHaptic();
           }
         }
       } catch {
         // Silently continue polling
+      } finally {
+        isFetching = false;
       }
     };
 
-    // Run immediately on mount (0ms) without waiting for first interval tick
     pollOrder();
-    const interval = setInterval(pollOrder, 200);
+    const interval = setInterval(pollOrder, 3500);
     return () => {
       isCancelled = true;
       clearInterval(interval);
     };
-  }, [order?.status, decodedOrderNumber, slug, syncNow]);
+  }, [order?.status, decodedOrderNumber, slug, language]);
 
   // 3. Background Reconnection Recovery on visibilitychange
   useEffect(() => {
@@ -438,7 +460,7 @@ function TenantCustomerTrackerInner() {
     }
   }, [order?.status, hasUserSilenced, order?.orderNumber, restaurant?.name, restaurant?.chimeTheme, slug, order]);
 
-  // 6. Dynamic Browser Tab Title Flashing while Ready
+  // 6. Dynamic Browser Tab Title Flashing while Ready (single deduplicated interval)
   useEffect(() => {
     if (!order || order.status !== 'ready' || hasUserSilenced) return;
 
@@ -446,8 +468,12 @@ function TenantCustomerTrackerInner() {
     const originalTitle = document.title;
     const interval = setInterval(() => {
       document.title = flip
-        ? `طلبك رقم #${order.orderNumber} جاهز!`
-        : `توجه للكاونتر الآن`;
+        ? language === 'ar'
+          ? `طلبك #${order.orderNumber} جاهز!`
+          : `Order #${order.orderNumber} Ready!`
+        : language === 'ar'
+        ? 'توجه للكاونتر الآن'
+        : 'Head to the counter';
       flip = !flip;
     }, 1000);
 
@@ -455,7 +481,7 @@ function TenantCustomerTrackerInner() {
       clearInterval(interval);
       document.title = originalTitle;
     };
-  }, [order?.status, order?.orderNumber, hasUserSilenced, order]);
+  }, [order?.status, order?.orderNumber, hasUserSilenced, language]);
 
   // 7. Repeating Safe Vibration Loop while Ready
   useEffect(() => {
@@ -498,60 +524,6 @@ function TenantCustomerTrackerInner() {
     };
   }, []);
 
-  // 10. Global one-touch audio unlock for mobile Safari & Chrome
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const unlockAudio = async () => {
-      await soundManager.unlock();
-      soundManager.startSilentKeepAlive();
-      setIsAudioUnlocked(true);
-    };
-
-    window.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
-    window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
-    window.addEventListener('click', unlockAudio, { once: true });
-
-    return () => {
-      window.removeEventListener('touchstart', unlockAudio);
-      window.removeEventListener('pointerdown', unlockAudio);
-      window.removeEventListener('click', unlockAudio);
-    };
-  }, []);
-
-  // 11. Gentle background push notification permission request on enter
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      if (Notification.permission === 'default') {
-        try {
-          Notification.requestPermission().catch(() => {});
-        } catch {}
-      }
-    }
-  }, []);
-
-  // 12. Dynamic Title Flash when order is ready & window is inactive/background
-  useEffect(() => {
-    if (!order || order.status !== 'ready' || hasUserSilenced) return;
-
-    const originalTitle = typeof document !== 'undefined' ? document.title : '';
-    let flash = false;
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined') {
-        document.title = flash
-          ? `🚨 طلبك جاهز! (#${decodedOrderNumber})`
-          : `🔔 تفضل باستلام طلبك من الكاونتر`;
-        flash = !flash;
-      }
-    }, 1000);
-
-    return () => {
-      clearInterval(interval);
-      if (typeof document !== 'undefined' && originalTitle) {
-        document.title = originalTitle;
-      }
-    };
-  }, [order?.status, hasUserSilenced, decodedOrderNumber]);
-
   const handleExplicitUnlock = async () => {
     await soundManager.unlock();
     soundManager.startSilentKeepAlive();
@@ -581,6 +553,7 @@ function TenantCustomerTrackerInner() {
   const isPreparing = order?.status === 'preparing';
   const isReady = order?.status === 'ready';
   const isCompleted = order?.status === 'completed';
+  const isCancelled = order?.status === 'cancelled' || order?.status === 'archived';
 
   const estMinutes = order?.estimatedMinutes || 10;
   const remainingMinutes = Math.max(0, estMinutes - elapsedMinutes);
@@ -591,7 +564,7 @@ function TenantCustomerTrackerInner() {
 
   if (isCheckingOrder && !order) {
     return (
-      <div className="min-h-screen bg-[#F4F1EA] text-zinc-900 flex flex-col items-center justify-center p-6 font-sans">
+      <div className="min-h-[100dvh] bg-[#F4F1EA] text-zinc-900 flex flex-col items-center justify-center p-6 pb-safe font-sans">
         <div className="w-8 h-8 rounded-full border-2 border-zinc-900 border-t-transparent animate-spin mb-3" />
         <p className="text-sm font-medium text-zinc-600">
           {language === 'ar'
@@ -604,7 +577,7 @@ function TenantCustomerTrackerInner() {
 
   if (orderNotFound || !order) {
     return (
-      <div className="min-h-screen bg-[#F4F1EA] text-zinc-900 flex flex-col items-center justify-center p-6 font-sans">
+      <div className="min-h-[100dvh] bg-[#F4F1EA] text-zinc-900 flex flex-col items-center justify-center p-6 pb-safe font-sans">
         <div className="max-w-md w-full bg-[#FFFDF9] border border-zinc-200/90 rounded-[28px] p-7 sm:p-8 text-center shadow-[0_14px_40px_rgba(24,24,27,0.08)]">
           <p className="text-xs font-bold uppercase tracking-widest text-zinc-500 mb-2">
             {restaurantDisplayName}
@@ -632,20 +605,20 @@ function TenantCustomerTrackerInner() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col justify-between p-4 sm:p-6 font-sans select-none relative overflow-x-hidden transition-colors duration-700 ${
+      className={`min-h-[100dvh] flex flex-col justify-between p-4 sm:p-6 pb-safe font-sans select-none relative overflow-x-hidden transition-colors duration-700 ${
         isReady
           ? 'bg-emerald-600 text-white'
           : 'bg-[#F4F1EA] text-zinc-900'
       }`}
     >
       {/* Top Header */}
-      <header className="max-w-md w-full mx-auto flex items-center justify-between py-2 z-10">
+      <header className="max-w-md w-full mx-auto flex items-center justify-between gap-2 py-2 z-10">
         <Link
           href={`/${slug}/track`}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+          className={`flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
             isReady
               ? 'bg-white/15 hover:bg-white/25 text-white'
-              : 'bg-white/80 hover:bg-white text-zinc-700 border border-zinc-200/80 shadow-xs'
+              : 'bg-white/80 hover:bg-white text-zinc-700 border border-zinc-200/80 shadow-sm'
           }`}
         >
           <ArrowRight className={`w-3.5 h-3.5 ${isRTL ? '' : 'rotate-180'}`} />
@@ -653,21 +626,23 @@ function TenantCustomerTrackerInner() {
         </Link>
 
         <div className="flex items-center gap-2">
-          <LanguageSwitcher variant="minimal" />
+          <LanguageSwitcher variant="minimal" tone={isReady ? 'emerald' : 'light'} />
 
           <button
+            type="button"
             onClick={handleExplicitUnlock}
-            className={`p-2 rounded-full transition-colors cursor-pointer ${
+            aria-label={t('audioCheck')}
+            className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
               isReady
                 ? 'bg-white/15 hover:bg-white/25 text-white'
-                : 'bg-white/80 hover:bg-white text-zinc-700 border border-zinc-200/80'
+                : 'bg-white/80 hover:bg-white text-zinc-700 border border-zinc-200/80 shadow-sm'
             }`}
             title={t('audioCheck')}
           >
             {isAudioUnlocked ? (
-              <Volume2 className="w-3.5 h-3.5" />
+              <Volume2 className="w-4 h-4" />
             ) : (
-              <VolumeX className="w-3.5 h-3.5 opacity-60" />
+              <VolumeX className="w-4 h-4 opacity-60" />
             )}
           </button>
         </div>
@@ -742,8 +717,8 @@ function TenantCustomerTrackerInner() {
                   </div>
                 </div>
 
-                {/* Perforated Tear Line with Circular Side Notches */}
-                <div className="relative flex items-center bg-[#FFFDF9] border-x border-zinc-200/90">
+                {/* Perforated Tear Line with Circular Side Notches (LTR-locked so notches NEVER flip in RTL) */}
+                <div dir="ltr" className="relative flex items-center bg-[#FFFDF9] border-x border-zinc-200/90">
                   <div className="w-5 h-10 bg-[#F4F1EA] rounded-r-full border-y border-r border-zinc-200/90 -ml-px transition-colors duration-700" />
                   <div className="flex-1 border-t-2 border-dashed border-zinc-300 mx-2" />
                   <div className="w-5 h-10 bg-[#F4F1EA] rounded-l-full border-y border-l border-zinc-200/90 -mr-px transition-colors duration-700" />
@@ -754,9 +729,9 @@ function TenantCustomerTrackerInner() {
                   initial={{ y: 0, opacity: 1, rotate: 0 }}
                   exit={{ y: 68, opacity: 0, rotate: -3 }}
                   transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                  className="bg-[#FAF7F0] border border-t-0 border-zinc-200/90 rounded-b-[28px] p-6 sm:p-7 pt-5 flex items-center gap-5"
+                  className="bg-[#FAF7F0] border border-t-0 border-zinc-200/90 rounded-b-[28px] p-5 sm:p-7 pt-5 flex items-center gap-4 sm:gap-5"
                 >
-                  <div className="flex items-center justify-center w-12 shrink-0 border-r border-zinc-200 pr-4">
+                  <div className="flex items-center justify-center w-12 shrink-0 border-e border-zinc-200 pe-4">
                     <span
                       dir="ltr"
                       className="font-mono text-2xl font-black tracking-widest text-zinc-400 -rotate-90 select-none"
@@ -929,13 +904,42 @@ function TenantCustomerTrackerInner() {
               </Link>
             </motion.div>
           )}
+          {isCancelled && (
+            <motion.div
+              key="ticket-cancelled"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35 }}
+              className="bg-[#FFFDF9] border border-zinc-200/90 rounded-[28px] p-7 sm:p-8 text-center shadow-[0_14px_40px_rgba(24,24,27,0.08)]"
+            >
+              <p className="text-xs font-bold uppercase tracking-widest text-zinc-500 mb-2">
+                {restaurantDisplayName}
+              </p>
+              <h1 className="text-2xl font-extrabold text-zinc-950 mb-2">
+                {language === 'ar'
+                  ? `تم إلغاء الطلب #${decodedOrderNumber}`
+                  : `Order #${decodedOrderNumber} was cancelled`}
+              </h1>
+              <p className="text-sm text-zinc-600 mb-6">
+                {language === 'ar'
+                  ? 'يرجى مراجعة الكاشير إذا كنت بحاجة إلى مساعدة.'
+                  : 'Please check with the cashier if you need any assistance.'}
+              </p>
+              <Link
+                href={`/${slug}/track`}
+                className="inline-block w-full py-3.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 text-white font-semibold text-sm transition-colors"
+              >
+                {language === 'ar' ? 'متابعة طلب آخر' : 'Track another order'}
+              </Link>
+            </motion.div>
+          )}
         </AnimatePresence>
       </main>
 
       {/* Clean Bottom Area */}
       <footer className="max-w-md w-full mx-auto text-center py-3 z-10">
-        <div className={isReady ? 'opacity-80' : 'opacity-70'}>
-          <MuhabBrandBadge />
+        <div className={isReady ? 'opacity-90' : 'opacity-80'}>
+          <MuhabBrandBadge tone={isReady ? 'dark' : 'light'} />
         </div>
       </footer>
     </div>
@@ -947,9 +951,9 @@ export default function TenantCustomerTrackerPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#09090B] text-white flex flex-col items-center justify-center font-sans p-4">
-          <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-white animate-spin mb-4" />
-          <p className="text-zinc-500 text-xs font-sans">تحميل...</p>
+        <div className="min-h-[100dvh] bg-[#F4F1EA] text-zinc-900 flex flex-col items-center justify-center font-sans p-4">
+          <div className="w-8 h-8 rounded-full border-2 border-zinc-900 border-t-transparent animate-spin mb-4" />
+          <p className="text-zinc-600 text-xs font-sans">Loading...</p>
         </div>
       }
     >

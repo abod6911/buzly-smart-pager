@@ -55,8 +55,7 @@ import {
 } from 'lucide-react';
 import { MuhabBrandBadge } from '@/components/MuhabBrandBadge';
 
-const MASTER_PIN = '8888';
-const AUTH_STORAGE_KEY = 'buzly_super_admin_authenticated';
+const AUTH_STORAGE_KEY = 'chimer_super_admin_authenticated';
 
 const COLOR_PRESETS = [
   { name: 'زمردي كلاسيكي', hex: '#10B981' },
@@ -653,35 +652,35 @@ export default function SuperAdminDashboard() {
                   setUserInput(e.target.value);
                   setAuthError('');
                 }}
-                placeholder="admin"
-                className="w-full bg-[#0A0A0C] border border-white/[0.1] rounded-xl py-3 px-3.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30 transition-colors"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-zinc-300 mb-1.5">
-                كلمة المرور
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={passInput}
-                  onChange={(e) => {
-                    setPassInput(e.target.value);
-                    setAuthError('');
-                  }}
-                  placeholder="••••••••"
-                  className="w-full bg-[#0A0A0C] border border-white/[0.1] rounded-xl py-3 pl-10 pr-3.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30 transition-colors"
+                  placeholder="admin"
+                  className="w-full bg-[#0A0A0C] border border-white/[0.1] rounded-xl py-3 px-3.5 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30 transition-colors"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
-                  tabIndex={-1}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  كلمة المرور
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    value={passInput}
+                    onChange={(e) => {
+                      setPassInput(e.target.value);
+                      setAuthError('');
+                    }}
+                    placeholder="••••••••"
+                    className="w-full bg-[#0A0A0C] border border-white/[0.1] rounded-xl py-3 ps-3.5 pe-10 text-base sm:text-sm text-white placeholder:text-zinc-600 focus:outline-none focus:border-white/30 transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute end-3 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
+                    tabIndex={-1}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
               </div>
             </div>
 
@@ -870,13 +869,13 @@ export default function SuperAdminDashboard() {
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-[#111114] border border-white/[0.07] rounded-2xl p-3.5">
           {/* Search Input */}
           <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-zinc-400 absolute top-1/2 -translate-y-1/2 right-3 pointer-events-none" />
+            <Search className="w-4 h-4 text-zinc-400 absolute top-1/2 -translate-y-1/2 start-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث بالاسم أو الرابط (Slug)..."
-              className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl pr-9 pl-4 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#09090B] border border-white/[0.08] rounded-xl ps-9 pe-4 py-2 text-base sm:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -1253,7 +1252,7 @@ export default function SuperAdminDashboard() {
 
       {/* Admin Footer with Developer Credit */}
       <footer className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-6 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
-        <span>Buzly Smart Pager Enterprise Engine</span>
+        <span>Chimer Smart Pager Enterprise Engine</span>
         <MuhabBrandBadge />
       </footer>
 
@@ -1262,12 +1261,12 @@ export default function SuperAdminDashboard() {
       {/* ========================================================= */}
       <AnimatePresence>
         {isCreateModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 py-6 bg-black/80 backdrop-blur-sm overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              className="w-full max-w-2xl bg-[#111114] border border-white/[0.1] rounded-3xl p-6 sm:p-8 shadow-2xl my-8 relative"
+              className="w-full max-w-2xl bg-[#111114] border border-white/[0.1] rounded-3xl p-5 sm:p-8 shadow-2xl my-auto relative"
             >
               <div className="flex items-center justify-between border-b border-white/[0.08] pb-4 mb-6">
                 <div>
@@ -1585,15 +1584,15 @@ export default function SuperAdminDashboard() {
         )}
       </AnimatePresence>
 
-      {/* SECURITY & VERCEL PRODUCTION HUB MODAL */}
+      {/* SECURITY & PRODUCTION HUB MODAL */}
       <AnimatePresence>
         {isSecurityModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md">
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-[#121215] border border-white/[0.08] rounded-[28px] max-w-xl w-full p-6 sm:p-7 shadow-2xl relative overflow-hidden"
+              className="bg-[#121215] border border-white/[0.08] rounded-[28px] max-w-xl w-full p-5 sm:p-7 shadow-2xl relative max-h-[90dvh] overflow-y-auto custom-scrollbar"
             >
               {/* Header */}
               <div className="flex items-center justify-between pb-4 border-b border-white/[0.06] mb-5">
@@ -1649,54 +1648,55 @@ export default function SuperAdminDashboard() {
 
               {/* Recommended Production Env Block */}
               <div className="space-y-3 mb-6">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-bold text-zinc-300 flex items-center gap-1.5">
                     <Key className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>المتغيرات الموصى بنسخها إلى Vercel:</span>
+                    <span>المتغيرات الموصى بنسخها لبيئة الإنتاج:</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={openSecurityModal}
-                    className="text-[11px] text-zinc-400 hover:text-cyan-400 transition-colors flex items-center gap-1 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>توليد قيم جديدة</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={openSecurityModal}
+                      className="text-[11px] text-zinc-400 hover:text-cyan-400 transition-colors flex items-center gap-1 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>توليد</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const snippet = `MASTER_ADMIN_USER=${securityData?.generated?.recommendedUser || 'admin_chimer'}\nMASTER_ADMIN_PASSWORD=${securityData?.generated?.generatedPassword || 'Chimer@SecurePass#2026'}\nSTAFF_TOKEN_SECRET=${securityData?.generated?.generatedSecret || 'f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8'}`;
+                        navigator.clipboard.writeText(snippet);
+                        setCopiedEnv(true);
+                        showNotification('تم نسخ المتغيرات للحافظة بنجاح');
+                        setTimeout(() => setCopiedEnv(false), 2500);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
+                    >
+                      {copiedEnv ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span className="text-emerald-400">تم النسخ!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>نسخ الكل</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="relative">
+                <div>
                   <pre
                     dir="ltr"
                     className="bg-[#08080A] border border-white/[0.08] rounded-2xl p-4 text-xs font-mono text-emerald-400/90 overflow-x-auto selection:bg-emerald-500 selection:text-black leading-relaxed"
                   >
-{`MASTER_ADMIN_USER=${securityData?.generated?.recommendedUser || 'admin_buzly'}
-MASTER_ADMIN_PASSWORD=${securityData?.generated?.generatedPassword || 'Buzly@SecurePass#2026'}
+{`MASTER_ADMIN_USER=${securityData?.generated?.recommendedUser || 'admin_chimer'}
+MASTER_ADMIN_PASSWORD=${securityData?.generated?.generatedPassword || 'Chimer@SecurePass#2026'}
 STAFF_TOKEN_SECRET=${securityData?.generated?.generatedSecret || 'f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8'}`}
                   </pre>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const snippet = `MASTER_ADMIN_USER=${securityData?.generated?.recommendedUser || 'admin_buzly'}\nMASTER_ADMIN_PASSWORD=${securityData?.generated?.generatedPassword || 'Buzly@SecurePass#2026'}\nSTAFF_TOKEN_SECRET=${securityData?.generated?.generatedSecret || 'f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8'}`;
-                      navigator.clipboard.writeText(snippet);
-                      setCopiedEnv(true);
-                      showNotification('تم نسخ المتغيرات للحافظة بنجاح 📋');
-                      setTimeout(() => setCopiedEnv(false), 2500);
-                    }}
-                    className="absolute top-3 left-3 px-3 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
-                  >
-                    {copiedEnv ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="text-emerald-400">تم النسخ!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>نسخ الكل</span>
-                      </>
-                    )}
-                  </button>
                 </div>
 
                 <p className="text-[11px] text-zinc-400 leading-relaxed">

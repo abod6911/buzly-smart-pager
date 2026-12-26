@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useQueue } from '@/context/QueueContext';
 import { StaffPinGuard, StaffLockBtn } from '@/components/StaffPinGuard';
 import { RestaurantNotFound } from '@/components/RestaurantNotFound';
+import { useLanguage, LanguageSwitcher } from '@/context/LanguageContext';
 import {
   BarChart3,
   ArrowRight,
@@ -23,6 +24,7 @@ export default function KitchenAnalyticsPage() {
   const slug = (params.slug as string) || '';
 
   const { getRestaurant, getOrdersForRestaurant, isRestaurantsLoaded } = useQueue();
+  const { language, isRTL } = useLanguage();
   const restaurant = getRestaurant(slug);
   const orders = getOrdersForRestaurant(slug);
 
@@ -127,41 +129,44 @@ export default function KitchenAnalyticsPage() {
 
   return (
     <StaffPinGuard restaurant={restaurant} onUnlocked={() => {}}>
-      <div className="min-h-screen bg-[#09090B] text-white flex flex-col font-sans selection:bg-emerald-500 selection:text-black">
+      <div className="min-h-[100dvh] bg-[#09090B] text-white flex flex-col font-sans selection:bg-emerald-500 selection:text-black pb-safe">
         {/* Header */}
-        <header className="border-b border-white/[0.08] bg-[#09090B] sticky top-0 z-40 px-4 sm:px-6 py-3">
-          <div className="max-w-6xl mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-3">
+        <header className="border-b border-white/[0.08] bg-[#09090B] sticky top-0 z-40 px-3 sm:px-6 py-3 pt-safe">
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <Link
                 href={`/${slug}/staff`}
-                className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors"
-                title="الرجوع للكاشير"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors shrink-0"
+                title={language === 'ar' ? 'الرجوع للكاشير' : 'Back to Cashier'}
               >
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className={`w-4 h-4 ${isRTL ? '' : 'rotate-180'}`} />
               </Link>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="font-semibold text-sm text-white">
-                    تحليلات سرعة المطبخ
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h1 className="font-semibold text-sm text-white truncate">
+                    {language === 'ar' ? 'تحليلات سرعة المطبخ' : 'Kitchen Analytics'}
                   </h1>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/[0.04] text-zinc-400 border border-white/[0.06]">
+                  <span className="hidden sm:inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-white/[0.04] text-zinc-400 border border-white/[0.06] shrink-0">
                     /{slug}
                   </span>
                 </div>
-                <p className="text-[11px] text-zinc-500 font-normal">
-                  مؤشرات الأداء اللحظية وسرعة استلام الزبائن
+                <p className="hidden sm:block text-[11px] text-zinc-500 font-normal">
+                  {language === 'ar'
+                    ? 'مؤشرات الأداء اللحظية وسرعة استلام الزبائن'
+                    : 'Real-time prep speed and guest pickup performance'}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <LanguageSwitcher variant="minimal" />
               <Link
                 href={`/${slug}/admin`}
-                className="px-3 py-1.5 rounded-lg bg-[#18181C] hover:bg-[#202026] text-xs font-medium text-zinc-300 border border-white/[0.08] transition-colors"
+                className="min-h-[38px] flex items-center px-2.5 sm:px-3 py-1.5 rounded-lg bg-[#18181C] hover:bg-[#202026] text-xs font-medium text-zinc-300 border border-white/[0.08] transition-colors whitespace-nowrap"
               >
-                إعدادات المتجر
+                {language === 'ar' ? 'الإعدادات' : 'Settings'}
               </Link>
-              <StaffLockBtn label="قفل الشاشة" />
+              <StaffLockBtn />
             </div>
           </div>
         </header>

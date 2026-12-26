@@ -19,6 +19,8 @@ class WaitlistBuzzerEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return null;
       this.ctx = new Ctx();
+      this.compressor = null;
+      this.masterGain = null;
     }
 
     if (!this.compressor || !this.masterGain) {

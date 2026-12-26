@@ -138,15 +138,35 @@ export const StaffNumpad: React.FC<StaffNumpadProps> = ({
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="absolute inset-2 bg-[#121216]/98 border-2 border-amber-500/50 rounded-2xl p-4 flex flex-col justify-between z-30 shadow-2xl backdrop-blur-md"
+            className="absolute inset-2 bg-[#121216]/95 border-2 border-amber-500/50 rounded-2xl p-4 flex flex-col justify-between z-30 shadow-2xl backdrop-blur-md"
           >
             <div className="text-center pt-2">
               <div className="w-10 h-10 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center mx-auto mb-2">
                 <AlertCircle className="w-5 h-5" />
               </div>
-              <h4 className="text-sm font-bold text-white">الطلب #{duplicatePromptOrder.orderNumber} نشط حالياً</h4>
+              <h4 className="text-sm font-bold text-white">
+                {language === 'ar'
+                  ? `الطلب #${duplicatePromptOrder.orderNumber} نشط حالياً`
+                  : `Order #${duplicatePromptOrder.orderNumber} is active`}
+              </h4>
               <p className="text-xs text-zinc-300 mt-1 leading-relaxed">
-                حالة الطلب: <span className="font-semibold text-amber-300">{duplicatePromptOrder.status === 'ready' ? 'جاهز للاستلام' : 'قيد التحضير'}</span>. هل ترغب باستدعائه الآن أم استبداله بطلب جديد؟
+                {language === 'ar' ? (
+                  <>
+                    حالة الطلب:{' '}
+                    <span className="font-semibold text-amber-300">
+                      {duplicatePromptOrder.status === 'ready' ? 'جاهز للاستلام' : 'قيد التحضير'}
+                    </span>
+                    . هل ترغب باستدعائه الآن أم استبداله بطلب جديد؟
+                  </>
+                ) : (
+                  <>
+                    Status:{' '}
+                    <span className="font-semibold text-amber-300">
+                      {duplicatePromptOrder.status === 'ready' ? 'Ready' : 'Preparing'}
+                    </span>
+                    . Call it now or replace it with a new order?
+                  </>
+                )}
               </p>
             </div>
 
@@ -249,9 +269,36 @@ export const StaffNumpad: React.FC<StaffNumpadProps> = ({
           {justAdded && !orderNumber && (
             <div className="absolute inset-0 bg-emerald-950/90 border border-emerald-500/40 rounded-xl flex items-center justify-center text-emerald-400 font-medium text-sm gap-1.5 animate-fade-in z-20">
               <Check className="w-4 h-4" />
-              <span>تمت إضافة الطلب #{lastAddedOrderNum}</span>
+              <span>{t('orderAddedToast', { orderNumber: lastAddedOrderNum || '' })}</span>
             </div>
           )}
+        </div>
+
+        {/* Estimated Prep Time Preset Pills */}
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <span className="text-[11px] text-zinc-400 flex items-center gap-1 shrink-0">
+            <Clock className="w-3 h-3 text-zinc-500" />
+            <span>{language === 'ar' ? 'الوقت:' : 'Est:'}</span>
+          </span>
+          <div className="flex items-center gap-1 flex-wrap justify-end">
+            {PRESET_MINUTES.map((mins) => {
+              const active = estimatedMinutes === mins;
+              return (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => setEstimatedMinutes(mins)}
+                  className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-emerald-500 text-[#052E16]'
+                      : 'bg-[#18181C] text-zinc-400 hover:text-white border border-white/[0.06]'
+                  }`}
+                >
+                  {mins}{language === 'ar' ? 'د' : 'm'}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Optional Note input */}
@@ -260,7 +307,7 @@ export const StaffNumpad: React.FC<StaffNumpadProps> = ({
             <button
               type="button"
               onClick={() => setShowNotes(true)}
-              className="text-xs text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1"
+              className="text-xs text-zinc-400 hover:text-zinc-200 transition-colors flex items-center gap-1 min-h-[32px]"
             >
               <FileText className="w-3.5 h-3.5 text-zinc-500" />
               <span>{t('addNote')}</span>
@@ -272,7 +319,7 @@ export const StaffNumpad: React.FC<StaffNumpadProps> = ({
                 placeholder={t('notesPlaceholder')}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                className="w-full bg-[#18181C] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/50"
+                className="w-full bg-[#18181C] border border-white/[0.08] rounded-xl ps-3 pe-9 py-2 text-base sm:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/50"
               />
               <button
                 type="button"
@@ -280,7 +327,8 @@ export const StaffNumpad: React.FC<StaffNumpadProps> = ({
                   setNotes('');
                   setShowNotes(false);
                 }}
-                className="absolute left-2.5 top-2.5 text-zinc-500 hover:text-zinc-300"
+                aria-label="Clear note"
+                className="absolute end-2 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-zinc-300"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -358,9 +406,9 @@ export const StaffNumpad: React.FC<StaffNumpadProps> = ({
         </motion.button>
 
         {/* Keyboard shortcut hint */}
-        <div className="pt-0.5 text-center text-[10px] text-zinc-500/80 flex items-center justify-center gap-1 select-none">
+        <div className="hidden sm:flex pt-0.5 text-center text-[10px] text-zinc-500/80 items-center justify-center gap-1 select-none">
           <Keyboard className="w-2.5 h-2.5 text-zinc-400" />
-          <span>يدعم لوحة المفاتيح والأرقام الجانبية (Numpad) ومفتاح Enter</span>
+          <span>{language === 'ar' ? 'يدعم لوحة المفاتيح والأرقام الجانبية ومفتاح Enter' : 'Supports keyboard numpad & Enter'}</span>
         </div>
       </div>
     </div>

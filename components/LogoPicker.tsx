@@ -221,7 +221,7 @@ export const LogoPicker: React.FC<LogoPickerProps> = ({
           <button
             type="button"
             onClick={handleClear}
-            className="self-start sm:self-center text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-500/20 transition-colors"
+            className="self-start sm:self-center min-h-[36px] text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 transition-colors"
           >
             <X className="w-3.5 h-3.5" />
             <span>حذف الشعار الحالي</span>
@@ -230,44 +230,44 @@ export const LogoPicker: React.FC<LogoPickerProps> = ({
       </div>
 
       {/* 2. Navigation Tabs for Logo Source */}
-      <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#18181C] rounded-xl border border-white/[0.06] text-xs font-medium">
+      <div className="grid grid-cols-3 gap-1 p-1 bg-[#18181C] rounded-xl border border-white/[0.06] text-[11px] sm:text-xs font-medium">
         <button
           type="button"
           onClick={() => setActiveTab('upload')}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
+          className={`min-h-[38px] px-1.5 py-2 rounded-lg flex items-center justify-center gap-1 transition-colors ${
             activeTab === 'upload'
               ? 'bg-zinc-800 text-white font-bold shadow-sm'
               : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
-          <Upload className="w-3.5 h-3.5 text-emerald-400" />
-          <span>رفع من جهازك</span>
+          <Upload className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="truncate">رفع صورة</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('presets')}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
+          className={`min-h-[38px] px-1.5 py-2 rounded-lg flex items-center justify-center gap-1 transition-colors ${
             activeTab === 'presets'
               ? 'bg-zinc-800 text-white font-bold shadow-sm'
               : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-          <span>شعارات جاهزة</span>
+          <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span className="truncate">جاهزة</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('url')}
-          className={`py-2 rounded-lg flex items-center justify-center gap-1.5 transition-colors ${
+          className={`min-h-[38px] px-1.5 py-2 rounded-lg flex items-center justify-center gap-1 transition-colors ${
             activeTab === 'url'
               ? 'bg-zinc-800 text-white font-bold shadow-sm'
               : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
-          <LinkIcon className="w-3.5 h-3.5 text-sky-400" />
-          <span>رابط خارجي</span>
+          <LinkIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span className="truncate">رابط</span>
         </button>
       </div>
 
@@ -371,7 +371,7 @@ export const LogoPicker: React.FC<LogoPickerProps> = ({
               placeholder="https://example.com/logo.png"
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
-              className="flex-1 bg-[#18181C] border border-white/[0.1] rounded-xl px-3.5 py-2 text-xs text-white font-mono placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
+              className="flex-1 min-w-0 bg-[#18181C] border border-white/[0.1] rounded-xl px-3.5 py-2 text-base sm:text-xs text-white font-mono placeholder-zinc-500 focus:outline-none focus:border-emerald-500"
             />
             <button
               type="button"

@@ -5,6 +5,12 @@ import {
   createHostSessionToken,
   setHostSessionCookie,
 } from '@/lib/waitlist-security';
+import {
+  checkPinLockout,
+  recordPinFailure,
+  recordPinSuccess,
+  getClientIp,
+} from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +20,24 @@ const loginSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const clientIp = getClientIp(req);
+  const lockoutKey = `host_login:${clientIp}`;
+  const lockout = checkPinLockout(lockoutKey);
+
+  if (!lockout.allowed) {
+    return NextResponse.json(
+      {
+        error: `Too many failed login attempts. Try again in ${Math.ceil(
+          (lockout.retryAfterSeconds || 900) / 60
+        )} minutes.`,
+      },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(lockout.retryAfterSeconds || 900) },
+      }
+    );
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -35,11 +59,14 @@ export async function POST(req: NextRequest) {
   );
 
   if (!result.authenticated) {
+    recordPinFailure(lockoutKey);
     return NextResponse.json(
       { error: 'Invalid email or password' },
       { status: 401 }
     );
   }
+
+  recordPinSuccess(lockoutKey);
 
   const token = createHostSessionToken({
     email: result.email,

@@ -30,7 +30,23 @@ export const StaffPinGuard: React.FC<StaffPinGuardProps> = ({
   const [lockedUntilSeconds, setLockedUntilSeconds] = useState<number | null>(null);
   const [mounted, setMounted] = useState<boolean>(false);
 
-  // 1. Initial Session Check (Enforce PIN prompt on every fresh tab/visit from the very first time)
+  // 1. Register instant lock / logout listener unconditionally so fresh PIN logins always respond to StaffLockBtn
+  useEffect(() => {
+    const slugKey = restaurant?.slug || 'demo-cafe';
+    const handleLock = () => {
+      setIsAuthenticated(false);
+      setPin('');
+      setErrorMessage(null);
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem(`chimer_tab_unlocked_${slugKey}`);
+      }
+    };
+
+    window.addEventListener('chimer:lock', handleLock);
+    return () => window.removeEventListener('chimer:lock', handleLock);
+  }, [restaurant?.slug]);
+
+  // 2. Initial Session Check (Enforce PIN prompt on every fresh tab/visit from the very first time)
   useEffect(() => {
     setMounted(true);
 
@@ -62,19 +78,6 @@ export const StaffPinGuard: React.FC<StaffPinGuardProps> = ({
     };
 
     checkActiveSession();
-
-    // Listen for instant lock / logout events
-    const handleLock = () => {
-      setIsAuthenticated(false);
-      setPin('');
-      setErrorMessage(null);
-      if (typeof window !== 'undefined') {
-        sessionStorage.removeItem(`chimer_tab_unlocked_${slugKey}`);
-      }
-    };
-
-    window.addEventListener('chimer:lock', handleLock);
-    return () => window.removeEventListener('chimer:lock', handleLock);
   }, [restaurant?.slug, onUnlocked]);
 
   // 2. Lockout Countdown Timer
@@ -330,7 +333,7 @@ export const StaffPinGuard: React.FC<StaffPinGuardProps> = ({
                   whileHover={{ scale: 1.02 }}
                   onClick={() => handleDigit(digit)}
                   disabled={isVerifying || isLocked}
-                  className="h-12 sm:h-13 rounded-xl bg-[#18181C] hover:bg-[#202026] active:bg-emerald-500/20 text-white text-xl font-mono font-semibold tabular-nums border border-white/[0.06] transition-colors flex items-center justify-center select-none shadow-sm disabled:opacity-40"
+                  className="h-12 sm:h-14 rounded-xl bg-[#18181C] hover:bg-[#202026] active:bg-emerald-500/20 text-white text-xl font-mono font-semibold tabular-nums border border-white/[0.06] transition-colors flex items-center justify-center select-none shadow-sm disabled:opacity-40"
                 >
                   {digit}
                 </motion.button>
@@ -341,7 +344,7 @@ export const StaffPinGuard: React.FC<StaffPinGuardProps> = ({
                 whileTap={{ scale: 0.92 }}
                 onClick={handleClear}
                 disabled={isVerifying || isLocked}
-                className="h-12 sm:h-13 rounded-xl bg-transparent hover:bg-white/[0.04] text-zinc-400 hover:text-white text-xs font-medium border border-transparent transition-colors flex items-center justify-center select-none disabled:opacity-40"
+                className="h-12 sm:h-14 rounded-xl bg-transparent hover:bg-white/[0.04] text-zinc-400 hover:text-white text-xs font-medium border border-transparent transition-colors flex items-center justify-center select-none disabled:opacity-40"
               >
                 {t('clear')}
               </motion.button>
@@ -352,7 +355,7 @@ export const StaffPinGuard: React.FC<StaffPinGuardProps> = ({
                 whileHover={{ scale: 1.02 }}
                 onClick={() => handleDigit('0')}
                 disabled={isVerifying || isLocked}
-                className="h-12 sm:h-13 rounded-xl bg-[#18181C] hover:bg-[#202026] active:bg-emerald-500/20 text-white text-xl font-mono font-semibold tabular-nums border border-white/[0.06] transition-colors flex items-center justify-center select-none shadow-sm disabled:opacity-40"
+                className="h-12 sm:h-14 rounded-xl bg-[#18181C] hover:bg-[#202026] active:bg-emerald-500/20 text-white text-xl font-mono font-semibold tabular-nums border border-white/[0.06] transition-colors flex items-center justify-center select-none shadow-sm disabled:opacity-40"
               >
                 0
               </motion.button>
@@ -362,7 +365,7 @@ export const StaffPinGuard: React.FC<StaffPinGuardProps> = ({
                 whileTap={{ scale: 0.92 }}
                 onClick={handleBackspace}
                 disabled={isVerifying || isLocked}
-                className="h-12 sm:h-13 rounded-xl bg-transparent hover:bg-white/[0.04] text-zinc-400 hover:text-white text-xs font-medium border border-transparent transition-colors flex items-center justify-center select-none disabled:opacity-40"
+                className="h-12 sm:h-14 rounded-xl bg-transparent hover:bg-white/[0.04] text-zinc-400 hover:text-white text-xs font-medium border border-transparent transition-colors flex items-center justify-center select-none disabled:opacity-40"
               >
                 {t('delete')}
               </motion.button>
@@ -409,8 +412,10 @@ export async function lockStaffSession(): Promise<void> {
 export const StaffLockBtn: React.FC<{
   className?: string;
   label?: string;
-}> = ({ className, label = 'قفل الشاشة' }) => {
+}> = ({ className, label }) => {
+  const { language } = useLanguage();
   const [isLocking, setIsLocking] = useState(false);
+  const resolvedLabel = label ?? (language === 'ar' ? 'قفل الشاشة' : 'Lock');
 
   const handleLock = async () => {
     setIsLocking(true);
@@ -430,12 +435,12 @@ export const StaffLockBtn: React.FC<{
       disabled={isLocking}
       className={
         className ||
-        'flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 active:bg-rose-500/30 text-rose-300 border border-rose-500/25 text-xs font-semibold transition-all shadow-sm disabled:opacity-50 select-none'
+        'flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 active:bg-rose-500/30 text-rose-300 border border-rose-500/25 text-xs font-semibold transition-all shadow-sm disabled:opacity-50 select-none shrink-0'
       }
-      title="قفل الشاشة فوراً لمنع التطفل وتأمين البيانات"
+      title={language === 'ar' ? 'قفل الشاشة فوراً' : 'Lock terminal now'}
     >
-      <Lock className="w-3.5 h-3.5 text-rose-400" />
-      <span>{label}</span>
+      <Lock className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+      <span className="hidden sm:inline">{resolvedLabel}</span>
     </motion.button>
   );
 };

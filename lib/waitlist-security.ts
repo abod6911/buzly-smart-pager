@@ -194,6 +194,14 @@ export async function authenticateHostCredentials(
               role: (profile.role as 'host' | 'manager' | 'owner') || 'host',
             };
           }
+
+          // Strict fail-closed: user exists in Auth but profile is missing or deactivated
+          return {
+            authenticated: false,
+            email: normalizedEmail,
+            restaurantSlug: 'demo-cafe',
+            role: 'host',
+          };
         }
         return {
           authenticated: true,

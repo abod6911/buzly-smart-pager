@@ -357,26 +357,26 @@ export const AdminOrdersArchive: React.FC<AdminOrdersArchiveProps> = ({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="bg-[#121215] border border-white/[0.08] rounded-2xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="bg-[#121215] border border-white/[0.08] rounded-2xl p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Search */}
         <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-zinc-500 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-zinc-500 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="بحث برقم الطلب أو الجوال..."
-            className="w-full bg-[#18181C] border border-white/[0.06] rounded-xl pr-9 pl-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition-colors"
+            className="w-full bg-[#18181C] border border-white/[0.06] rounded-xl ps-9 pe-3 py-2 text-base sm:text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition-colors"
           />
         </div>
 
         {/* Date Filter */}
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
           <span className="text-xs text-zinc-400 shrink-0">تصفية بالتاريخ:</span>
           <select
             value={selectedDate}
             onChange={(e) => setSelectedDate(e.target.value)}
-            className="bg-[#18181C] border border-white/[0.06] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="min-w-0 flex-1 bg-[#18181C] border border-white/[0.06] rounded-xl px-3 py-2 text-base sm:text-xs text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="all">جميع التواريخ ({archivedOrders.length})</option>
             {availableDates.map((dateStr) => {
@@ -393,7 +393,7 @@ export const AdminOrdersArchive: React.FC<AdminOrdersArchiveProps> = ({
           <button
             onClick={loadArchiveData}
             disabled={isLoading}
-            className="p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white transition-colors shrink-0"
             title="تحديث الأرشيف"
           >
             <RotateCcw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />

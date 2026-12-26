@@ -49,8 +49,13 @@ const config: Config = {
         "radar-sweep": "radarSweep 3s linear infinite",
         "bounce-subtle": "bounceSubtle 2s infinite ease-in-out",
         "flash-alert": "flashAlert 1s infinite alternate",
+        "fade-in": "fadeIn 0.25s ease-out both",
       },
       keyframes: {
+        fadeIn: {
+          "0%": { opacity: "0", transform: "translateY(4px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
+        },
         pulseGlowAmber: {
           "0%, 100%": {
             boxShadow: "0 0 15px rgba(245, 158, 11, 0.15), 0 0 35px rgba(245, 158, 11, 0.1)",

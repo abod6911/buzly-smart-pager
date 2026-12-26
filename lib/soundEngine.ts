@@ -29,6 +29,12 @@ class HighDecibelSoundEngine {
 
     try {
       // Reuse existing global singleton AudioContext across all invocations & HMR
+      if (this.ctx && this.ctx.state === 'closed') {
+        this.ctx = null;
+        this.compressor = null;
+        this.masterGain = null;
+      }
+
       if (!this.ctx) {
         if (window.__buzly_audio_ctx && window.__buzly_audio_ctx.state !== 'closed') {
           this.ctx = window.__buzly_audio_ctx;
@@ -41,6 +47,8 @@ class HighDecibelSoundEngine {
             window.__buzly_audio_ctx = this.ctx;
           }
         }
+        this.compressor = null;
+        this.masterGain = null;
       }
 
       if (!this.ctx) return null;

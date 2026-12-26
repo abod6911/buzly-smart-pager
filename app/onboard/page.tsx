@@ -308,6 +308,18 @@ export default function RestaurantOnboardingPage() {
           </div>
 
           {/* Staff 4-digit PIN */}
+          <div className="flex items-center justify-between gap-4 border-t border-obsidian-border pt-4">
+            <span className="text-xs font-bold text-zinc-200">
+              تفعيل النداء الصوتي الآلي على شاشة التلفاز
+            </span>
+            <input
+              type="checkbox"
+              checked={voiceAnnounce}
+              onChange={(e) => setVoiceAnnounce(e.target.checked)}
+              className="w-5 h-5 accent-emerald-500 cursor-pointer"
+            />
+          </div>
+
           <div>
             <label className="block text-xs font-bold text-zinc-200 mb-1">
               الرقم السري للكاشير (4 أرقام)
@@ -325,7 +337,7 @@ export default function RestaurantOnboardingPage() {
           <button
             type="submit"
             disabled={!name.trim() || isSubmitting}
-            className="w-full py-4 px-6 rounded-2xl font-black text-sm text-black flex items-center justify-center gap-2 shadow-2xl transition-all cursor-pointer active:scale-98"
+            className="w-full py-4 px-6 rounded-2xl font-black text-sm text-black flex items-center justify-center gap-2 shadow-2xl transition-all cursor-pointer active:scale-[0.98]"
             style={{ backgroundColor: themeColor }}
           >
             <span>{isSubmitting ? 'جارِ تجهيز بيجر المطعم...' : 'إنشاء وتفعيل المنظومة مجاناً'}</span>

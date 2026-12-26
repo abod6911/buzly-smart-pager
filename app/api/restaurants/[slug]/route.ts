@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRestaurantFromStore } from '@/lib/restaurantStore';
+import {
+  getRestaurantFromStore,
+  sanitizeRestaurantForPublic,
+  sanitizeRestaurantForStaff,
+} from '@/lib/restaurantStore';
+import { isSuperAdminRequest, isStaffOrAdminForSlug } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+const NO_CACHE = {
+  'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
+};
 
 export async function GET(
   req: NextRequest,
@@ -14,35 +23,29 @@ export async function GET(
   if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
     return NextResponse.json(
       { success: false, error: 'معرف المتجر غير صالح', restaurant: null },
-      { status: 400 }
+      { status: 400, headers: NO_CACHE }
     );
   }
 
   const restaurant = await getRestaurantFromStore(slug);
-
-  if (restaurant) {
+  if (!restaurant) {
     return NextResponse.json(
-      { success: true, restaurant },
-      {
-        headers: {
-          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
-        },
-      }
+      { success: false, error: 'المتجر غير مسجل', restaurant: null },
+      { status: 404, headers: NO_CACHE }
     );
   }
 
-  // Not found in server store
+  const isOwner = isSuperAdminRequest(req);
+  const isStaff = !isOwner && isStaffOrAdminForSlug(req, slug);
+
+  const safeRestaurant = isOwner
+    ? restaurant
+    : isStaff
+    ? sanitizeRestaurantForStaff(restaurant)
+    : sanitizeRestaurantForPublic(restaurant);
+
   return NextResponse.json(
-    {
-      success: false,
-      error: 'المتجر غير مسجل',
-      restaurant: null,
-    },
-    {
-      status: 404,
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0',
-      },
-    }
+    { success: true, restaurant: safeRestaurant },
+    { headers: NO_CACHE }
   );
 }

@@ -2,29 +2,25 @@ import { NextRequest, NextResponse } from 'next/server';
 import webpush from 'web-push';
 import { z } from 'zod';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
-import { checkGeneralRateLimit } from '@/lib/security';
+import {
+  checkGeneralRateLimit,
+  getClientIp,
+  isStaffOrAdminForSlug,
+} from '@/lib/security';
+import { getOrdersStore, cleanOrderNum } from '@/lib/orders-store';
 
-const VAPID_PUBLIC_KEY =
-  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
-  'BPEhFElgcbeGL_YQ4svRzW5n174EW1MZL2rrTGD6IrrfuEB4qlp-gnHt2LA821tuRbU6Mlrd1JHvYAo2isHrl10';
-
-const VAPID_PRIVATE_KEY =
-  process.env.VAPID_PRIVATE_KEY || '6hQOZdoNFuJdWmOo5ITNiNywR1WIJ43l1MdDUGK9Iro';
-
+const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY;
 const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:support@chimer.app';
 
-try {
-  webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
-} catch (err) {
-  console.warn('VAPID setup warning:', err);
-}
+const isVapidConfigured = Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
 
-function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  const realIp = req.headers.get('x-real-ip');
-  if (realIp) return realIp.trim();
-  return '127.0.0.1';
+if (isVapidConfigured) {
+  try {
+    webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY!, VAPID_PRIVATE_KEY!);
+  } catch (err) {
+    console.warn('VAPID setup warning:', err);
+  }
 }
 
 const pushPayloadSchema = z.object({
@@ -36,6 +32,13 @@ const pushPayloadSchema = z.object({
         auth: z.string().min(1),
       }),
     })
+    .optional(),
+  restaurantSlug: z
+    .string()
+    .trim()
+    .min(1)
+    .max(50)
+    .regex(/^[a-zA-Z0-9-]+$/)
     .optional(),
   orderNumber: z
     .string()
@@ -51,10 +54,11 @@ const pushPayloadSchema = z.object({
 
 export async function POST(req: NextRequest) {
   let requestedOrderNumber: string | undefined;
+  let requestedSlug: string | undefined;
+
   try {
     const ip = getClientIp(req);
-    // Rate limit: 20 push requests per minute per IP
-    const rl = checkGeneralRateLimit(`push_req:${ip}`, 20, 60);
+    const rl = checkGeneralRateLimit(`push_req:${ip}`, 30, 60);
     if (!rl.allowed) {
       return NextResponse.json(
         { success: false, error: 'تم تجاوز معدل إرسال الإشعارات المسموح' },
@@ -77,6 +81,7 @@ export async function POST(req: NextRequest) {
 
     const {
       subscription: directSubscription,
+      restaurantSlug,
       orderNumber,
       title = 'طلبك جاهز للاستلام',
       body: messageBody = 'تفضل بالتوجه إلى الكاونتر لاستلام وجبتك وهي ساخنة ولذيذة.',
@@ -84,15 +89,50 @@ export async function POST(req: NextRequest) {
     } = parseResult.data;
 
     requestedOrderNumber = orderNumber;
+    requestedSlug = restaurantSlug?.toLowerCase().trim();
+
+    if (!requestedSlug || !isStaffOrAdminForSlug(req, requestedSlug)) {
+      return NextResponse.json(
+        { success: false, error: 'غير مصرح بإرسال إشعارات لهذا الفرع' },
+        { status: 401 }
+      );
+    }
+
+    if (!isVapidConfigured) {
+      return NextResponse.json(
+        {
+          success: false,
+          skipped: true,
+          message: 'Web Push VAPID keys are not configured in environment variables.',
+        },
+        { status: 200 }
+      );
+    }
 
     let targetSubscription = directSubscription;
 
-    // If no direct subscription was passed, fetch from Supabase orders_queue by orderNumber
+    // Check in-memory store first (strictly scoped by slug + orderNumber)
+    if (!targetSubscription && orderNumber) {
+      const memMatch = getOrdersStore().find(
+        (o) =>
+          (o.restaurantSlug || o.restaurant_slug || '').toLowerCase().trim() === requestedSlug &&
+          cleanOrderNum(o.orderNumber) === cleanOrderNum(orderNumber) &&
+          o.pushSubscription?.endpoint
+      );
+      if (memMatch?.pushSubscription) {
+        targetSubscription = memMatch.pushSubscription;
+      }
+    }
+
+    // Fallback to Supabase orders_queue scoped by slug + order_number
     if (!targetSubscription && orderNumber && isSupabaseConfigured() && supabase) {
       const { data, error } = await supabase
         .from('orders_queue')
         .select('push_subscription')
+        .eq('restaurant_slug', requestedSlug)
         .eq('order_number', String(orderNumber).trim())
+        .order('created_at', { ascending: false })
+        .limit(1)
         .maybeSingle();
 
       if (!error && data?.push_subscription) {
@@ -104,7 +144,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          message: 'No push subscription found for this order. Customer might be using in-tab notifications.',
+          message: 'No push subscription found for this order.',
         },
         { status: 200 }
       );
@@ -114,14 +154,18 @@ export async function POST(req: NextRequest) {
       title,
       body: messageBody,
       orderNumber,
-      url: url || (orderNumber ? `/track/${encodeURIComponent(orderNumber)}` : '/track'),
+      url:
+        url ||
+        (orderNumber
+          ? `/${requestedSlug}/track/${encodeURIComponent(orderNumber)}`
+          : `/${requestedSlug}/track`),
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       timestamp: Date.now(),
     });
 
     const pushResult = await webpush.sendNotification(targetSubscription, payload, {
-      TTL: 60 * 60, // 1 hour TTL
+      TTL: 60 * 60,
       urgency: 'high',
     });
 
@@ -134,13 +178,13 @@ export async function POST(req: NextRequest) {
     const error = err as { statusCode?: number; message?: string };
     const statusCode = error.statusCode;
 
-    // Graceful auto-prune for 410 Gone / 404 Not Found dead push subscriptions
     if (statusCode === 410 || statusCode === 404) {
-      if (requestedOrderNumber && isSupabaseConfigured() && supabase) {
+      if (requestedOrderNumber && requestedSlug && isSupabaseConfigured() && supabase) {
         try {
           await supabase
             .from('orders_queue')
             .update({ push_subscription: null })
+            .eq('restaurant_slug', requestedSlug)
             .eq('order_number', String(requestedOrderNumber).trim());
         } catch {}
       }
@@ -151,7 +195,7 @@ export async function POST(req: NextRequest) {
           ok: true,
           pruned: true,
           statusCode,
-          message: 'Dead push subscription pruned cleanly without blocking caller',
+          message: 'Dead push subscription pruned cleanly',
         },
         { status: 200 }
       );

@@ -211,26 +211,26 @@ export default function KitchenTvBoardPage() {
 
   return (
     <ErrorBoundary fallbackTitle="تعذر تحميل شاشة الصالة والتلفاز">
-      <div className="min-h-screen bg-[#0A0A0C] text-white flex flex-col font-sans overflow-hidden select-none relative">
+      <div className="min-h-[100dvh] bg-[#0A0A0C] text-white flex flex-col font-sans overflow-y-auto md:overflow-hidden select-none relative pb-safe">
         {/* 1. ARCHITECTURAL MINIMAL HEADER */}
-        <header className="border-b border-white/[0.07] bg-[#0A0A0C] px-6 sm:px-8 py-4 flex items-center justify-between z-20">
-          <div className="flex items-center gap-4">
+        <header className="border-b border-white/[0.07] bg-[#0A0A0C] px-4 sm:px-8 py-3 sm:py-4 flex flex-wrap items-center justify-between gap-3 z-20 pt-safe">
+          <div className="flex items-center gap-3 min-w-0">
             <RestaurantAvatar
               logoUrl={restaurant?.logoUrl}
               name={restaurant?.name || slug}
               themeColor={restaurant?.themeColor}
-              size="lg"
+              size="md"
             />
-            <h1 className="text-2xl lg:text-3xl font-bold text-white tracking-tight">
+            <h1 className="text-lg sm:text-2xl lg:text-3xl font-bold text-white tracking-tight truncate">
               {restaurant?.name || slug}
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             <LanguageSwitcher variant="minimal" />
 
-            <div className="bg-[#121215] border border-white/[0.08] px-4 py-2 rounded-xl flex items-center gap-2">
-              <span className="font-mono text-lg lg:text-xl font-semibold text-zinc-200 tabular-nums tracking-wider dir-ltr">
+            <div className="bg-[#121215] border border-white/[0.08] px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl flex items-center gap-2">
+              <span className="font-mono text-sm sm:text-lg lg:text-xl font-semibold text-zinc-200 tabular-nums tracking-wider dir-ltr">
                 {currentTime || '--:--:--'}
               </span>
             </div>
@@ -238,7 +238,7 @@ export default function KitchenTvBoardPage() {
             <button
               onClick={handleTestVoice}
               disabled={isTestingAudio}
-              className="p-2.5 rounded-xl bg-[#121215] hover:bg-[#18181C] text-zinc-400 hover:text-white border border-white/[0.08] transition-colors cursor-pointer disabled:opacity-40"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#121215] hover:bg-[#18181C] text-zinc-400 hover:text-white border border-white/[0.08] transition-colors cursor-pointer disabled:opacity-40"
               title={language === 'ar' ? 'تجربة الصوت' : 'Test Sound'}
             >
               <Volume2 className={`w-4 h-4 ${isTestingAudio ? 'text-emerald-400' : ''}`} />
@@ -246,7 +246,7 @@ export default function KitchenTvBoardPage() {
 
             <button
               onClick={toggleFullscreen}
-              className="p-2.5 rounded-xl bg-[#121215] hover:bg-[#18181C] text-zinc-400 hover:text-white border border-white/[0.08] transition-colors cursor-pointer"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#121215] hover:bg-[#18181C] text-zinc-400 hover:text-white border border-white/[0.08] transition-colors cursor-pointer"
               title={t('fullscreen')}
             >
               <Maximize2 className="w-4 h-4" />
@@ -279,7 +279,7 @@ export default function KitchenTvBoardPage() {
                   stiffness: 280,
                   damping: 24,
                 }}
-                className="bg-emerald-600 text-white rounded-[36px] px-12 py-12 sm:px-20 sm:py-16 text-center max-w-xl w-full shadow-[0_32px_90px_rgba(0,0,0,0.65)]"
+                className="bg-emerald-600 text-white rounded-[32px] px-6 py-10 sm:px-20 sm:py-16 text-center max-w-xl w-full shadow-[0_32px_90px_rgba(0,0,0,0.65)]"
               >
                 <p className="text-sm sm:text-base font-bold uppercase tracking-[0.25em] text-emerald-100 mb-3">
                   {language === 'ar' ? 'جاهز للاستلام' : 'ORDER READY'}
@@ -287,7 +287,7 @@ export default function KitchenTvBoardPage() {
 
                 <div
                   dir="ltr"
-                  className="font-mono text-[110px] sm:text-[156px] font-black text-white tracking-tight tabular-nums leading-none my-2"
+                  className="font-mono text-6xl sm:text-[132px] font-black text-white tracking-tight tabular-nums leading-none my-2 break-all"
                 >
                   {highlightOrderNumber}
                 </div>
@@ -298,23 +298,23 @@ export default function KitchenTvBoardPage() {
 
         {/* 3. MAIN TV VIEW: PURE ARCHITECTURAL NUMBER BOARD */}
         {hasAnyActiveOrders ? (
-          <main className="flex-1 grid grid-cols-2 divide-x divide-x-reverse divide-white/[0.07] overflow-hidden">
-            {/* COLUMN 1: PREPARING (قيد التحضير) */}
-            <section className="flex flex-col p-6 lg:p-8 overflow-hidden">
-              <div className="flex items-center justify-between pb-5 border-b border-white/[0.07] mb-6">
+          <main className="flex-1 grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/[0.07] md:overflow-hidden">
+            {/* COLUMN 1: PREPARING */}
+            <section className="flex flex-col p-4 sm:p-6 lg:p-8 md:overflow-hidden">
+              <div className="flex items-center justify-between pb-4 sm:pb-5 border-b border-white/[0.07] mb-4 sm:mb-6">
                 <div className="flex items-center gap-3">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
-                  <h2 className="text-2xl lg:text-3xl font-bold text-zinc-200 tracking-tight">
+                  <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold text-zinc-200 tracking-tight">
                     {t('nowPreparing')}
                   </h2>
                 </div>
-                <span className="font-mono text-lg font-semibold text-zinc-500 tabular-nums">
+                <span className="font-mono text-base sm:text-lg font-semibold text-zinc-500 tabular-nums">
                   {preparingOrders.length}
                 </span>
               </div>
 
-              <div className="flex-1 overflow-y-auto custom-scrollbar">
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              <div className="flex-1 md:overflow-y-auto custom-scrollbar">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-3.5">
                   <AnimatePresence mode="popLayout">
                     {preparingOrders.map((order) => (
                       <motion.div
@@ -346,22 +346,22 @@ export default function KitchenTvBoardPage() {
               </div>
             </section>
 
-            {/* COLUMN 2: READY (جاهز) */}
-            <section className="flex flex-col p-6 lg:p-8 bg-[#0D1310] overflow-hidden">
-              <div className="flex items-center justify-between pb-5 border-b border-emerald-500/20 mb-6">
+            {/* COLUMN 2: READY */}
+            <section className="flex flex-col p-4 sm:p-6 lg:p-8 bg-[#0D1310] md:overflow-hidden">
+              <div className="flex items-center justify-between pb-4 sm:pb-5 border-b border-emerald-500/20 mb-4 sm:mb-6">
                 <div className="flex items-center gap-3">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                  <h2 className="text-2xl lg:text-3xl font-bold text-emerald-400 tracking-tight">
+                  <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold text-emerald-400 tracking-tight">
                     {t('readyForPickup')}
                   </h2>
                 </div>
-                <span className="font-mono text-lg font-semibold text-emerald-500/70 tabular-nums">
+                <span className="font-mono text-base sm:text-lg font-semibold text-emerald-500/70 tabular-nums">
                   {readyOrders.length}
                 </span>
               </div>
 
-              <div className="flex-1 overflow-y-auto custom-scrollbar">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="flex-1 md:overflow-y-auto custom-scrollbar">
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
                   <AnimatePresence mode="popLayout">
                     {readyOrders.map((order) => (
                       <motion.div

@@ -7,36 +7,14 @@ import {
   createSuperAdminToken,
   verifySuperAdminToken,
   SUPER_ADMIN_COOKIE_NAME,
+  getClientIp,
+  timingSafeCompare,
 } from '@/lib/security';
-import crypto from 'crypto';
 
 const masterAuthSchema = z.object({
   username: z.string().trim().min(1).max(100),
   password: z.string().trim().min(1).max(128),
 });
-
-function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  const realIp = req.headers.get('x-real-ip');
-  if (realIp) return realIp.trim();
-  return '127.0.0.1';
-}
-
-function safeCompare(a: string, b: string): boolean {
-  try {
-    const bufA = Buffer.from(a);
-    const bufB = Buffer.from(b);
-    if (bufA.length !== bufB.length) {
-      // Dummy compare to avoid timing leak
-      crypto.timingSafeEqual(bufA, bufA);
-      return false;
-    }
-    return crypto.timingSafeEqual(bufA, bufB);
-  } catch {
-    return false;
-  }
-}
 
 export async function POST(req: NextRequest) {
   // Artificial delay against high-frequency bot probing
@@ -83,8 +61,8 @@ export async function POST(req: NextRequest) {
     const expectedUsername = (process.env.MASTER_ADMIN_USER || 'owner').trim();
     const expectedPassword = (process.env.MASTER_ADMIN_PASSWORD || 'Buzly@Owner#2026!').trim();
 
-    const isUserValid = safeCompare(username, expectedUsername);
-    const isPassValid = safeCompare(password, expectedPassword);
+    const isUserValid = timingSafeCompare(username, expectedUsername);
+    const isPassValid = timingSafeCompare(password, expectedPassword);
 
     if (!isUserValid || !isPassValid) {
       const failureResult = recordSuperAdminFailure(clientIp);
@@ -119,7 +97,6 @@ export async function POST(req: NextRequest) {
       {
         success: true,
         message: 'تم فك التشفير والتحقق من هوية مالك المنصة بنجاح',
-        token,
       },
       { status: 200 }
     );

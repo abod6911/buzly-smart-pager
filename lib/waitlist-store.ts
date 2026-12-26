@@ -11,6 +11,7 @@ import {
 } from '@/types/waitlist';
 import { estimateWaitMinutes } from '@/lib/wait-estimator';
 import { hashGuestToken } from '@/lib/waitlist-security';
+import { getRestaurantFromStore } from '@/lib/restaurantStore';
 
 const CLAIM_WINDOW_MS = 5 * 60 * 1000; // 5:00 minutes
 
@@ -98,22 +99,26 @@ export async function getAllTodayEntries(slug: string, dateStr = getTodayDateStr
 }
 
 export async function getRestaurantDisplayName(slug: string): Promise<string> {
+  const cleanSlug = (slug || 'demo-cafe').toLowerCase().trim();
+  const storeRest = await getRestaurantFromStore(cleanSlug);
+  if (storeRest?.name) return storeRest.name;
+
   const db = getAdminSupabase();
   if (db) {
     const { data } = await db
       .from('restaurants')
       .select('name')
-      .eq('slug', slug)
+      .eq('slug', cleanSlug)
       .maybeSingle();
     if (data?.name) return String(data.name);
   }
-  return slug === 'demo-cafe' ? 'Chimer Bistro & Lounge' : slug;
+  return cleanSlug;
 }
 
 export async function getNextTicketNumber(slug: string, dateStr = getTodayDateStr()): Promise<number> {
   const entries = await getAllTodayEntries(slug, dateStr);
-  if (entries.length === 0) return 65; // Starts at #065 for warm realistic feel
-  const maxNum = entries.reduce((max, e) => Math.max(max, e.ticketNumber), 64);
+  if (entries.length === 0) return 1;
+  const maxNum = entries.reduce((max, e) => Math.max(max, e.ticketNumber), 0);
   return maxNum + 1;
 }
 
@@ -141,7 +146,7 @@ export async function getLiveJoinEstimate(
     })),
   });
 
-  const maxNum = entries.length === 0 ? 64 : entries.reduce((m, e) => Math.max(m, e.ticketNumber), 64);
+  const maxNum = entries.length === 0 ? 0 : entries.reduce((m, e) => Math.max(m, e.ticketNumber), 0);
 
   return {
     estimateMinutes,
@@ -384,7 +389,7 @@ export async function listHostWaitlist(slug: string): Promise<{
     })),
   });
 
-  const maxNum = entries.length === 0 ? 64 : entries.reduce((m, e) => Math.max(m, e.ticketNumber), 64);
+  const maxNum = entries.length === 0 ? 0 : entries.reduce((m, e) => Math.max(m, e.ticketNumber), 0);
 
   return {
     called,

@@ -7,8 +7,10 @@ import {
   createStaffToken,
   STAFF_COOKIE_NAME,
   TOKEN_EXPIRY_SECONDS,
+  getClientIp,
+  timingSafeCompare,
 } from '@/lib/security';
-import { supabase } from '@/lib/supabase';
+import { getRestaurantFromStore } from '@/lib/restaurantStore';
 
 const verifyPinSchema = z.object({
   slug: z
@@ -24,14 +26,6 @@ const verifyPinSchema = z.object({
     .max(10)
     .regex(/^[0-9]+$/, 'الرمز يجب أن يحتوي على أرقام فقط'),
 });
-
-function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  const realIp = req.headers.get('x-real-ip');
-  if (realIp) return realIp.trim();
-  return '127.0.0.1';
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -49,8 +43,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { slug, pin } = parseResult.data;
+    const cleanSlug = slug.toLowerCase().trim();
     const clientIp = getClientIp(req);
-    const rateLimitKey = `${clientIp}:${slug}`;
+    const rateLimitKey = `${clientIp}:${cleanSlug}`;
 
     // 1. Check Anti-Brute-Force Lockout
     const lockoutStatus = checkPinLockout(rateLimitKey);
@@ -73,28 +68,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Fetch expected PIN from Supabase (or fallback to demo PIN '1234')
-    let expectedPin = '1234';
-
-    if (supabase) {
-      try {
-        const { data: restaurant, error } = await supabase
-          .from('restaurants')
-          .select('staff_pin')
-          .eq('slug', slug)
-          .maybeSingle();
-
-        if (!error && restaurant?.staff_pin) {
-          expectedPin = restaurant.staff_pin;
-        }
-      } catch (err) {
-        console.warn('Supabase fetch failed during PIN verification, using fallback:', err);
-      }
+    // 2. Lookup restaurant in Supabase / Server Store (NEVER fail-open to '1234')
+    const restaurant = await getRestaurantFromStore(cleanSlug);
+    if (!restaurant) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'المتجر غير موجود أو غير مفعل',
+        },
+        { status: 404 }
+      );
     }
 
-    // 3. Constant-time / secure PIN comparison
-    // Strictly verify against restaurant PIN. '1234' is only valid if expectedPin is explicitly '1234'
-    const isValid = pin === expectedPin;
+    const expectedPin = String(restaurant.staffPin || '').trim();
+    if (!expectedPin) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'لم يتم إعداد رمز دخول لهذا المتجر بعد',
+        },
+        { status: 403 }
+      );
+    }
+
+    // 3. Constant-time PIN comparison
+    const isValid = timingSafeCompare(pin, expectedPin);
 
     if (!isValid) {
       const failureResult = recordPinFailure(rateLimitKey);
@@ -127,18 +125,17 @@ export async function POST(req: NextRequest) {
 
     // 4. Success: Clear failure log and issue 12-Hour signed HttpOnly token
     recordPinSuccess(rateLimitKey);
-    const token = createStaffToken(slug);
+    const token = createStaffToken(cleanSlug);
 
     const response = NextResponse.json(
       {
         success: true,
         message: 'تم التحقق من هوية الكاشير بنجاح',
-        token, // also return token for client header fallback
+        slug: cleanSlug,
       },
       { status: 200 }
     );
 
-    // Set secure HttpOnly cookie
     response.cookies.set({
       name: STAFF_COOKIE_NAME,
       value: token,

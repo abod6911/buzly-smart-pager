@@ -106,11 +106,14 @@ DROP POLICY IF EXISTS "Public can view restaurants" ON public.restaurants;
 DROP POLICY IF EXISTS "Public can update restaurants" ON public.restaurants;
 DROP POLICY IF EXISTS "Public can insert restaurants" ON public.restaurants;
 
--- Anonymous and authenticated users can view restaurant public settings
-CREATE POLICY "Public can view restaurant records"
+-- Anonymous and authenticated users should read public fields via public_restaurant_view
+CREATE POLICY "Service Role can view full restaurant records"
     ON public.restaurants
     FOR SELECT
-    USING (true);
+    USING (
+        auth.role() = 'service_role'
+        OR current_setting('request.jwt.claim.role', true) = 'service_role'
+    );
 
 -- Only service role can modify restaurant configurations directly
 CREATE POLICY "Staff or Service Role can update restaurant"
@@ -153,15 +156,8 @@ CREATE POLICY "Controlled order creation"
         AND restaurant_slug IS NOT NULL
     );
 
--- Customer updates allowed ONLY for Web Push subscription registration
-CREATE POLICY "Customer can only update own push subscription"
-    ON public.orders_queue
-    FOR UPDATE
-    USING (true)
-    WITH CHECK (
-        -- Enforce that customer cannot change status directly via public table update
-        status = status
-    );
+-- Customer push subscription updates must be performed via server API or service role
+DROP POLICY IF EXISTS "Customer can only update own push subscription" ON public.orders_queue;
 
 -- Service role full access
 CREATE POLICY "Service Role full access on orders"
@@ -213,8 +209,8 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'locked', false, 'message', 'المتجر غير موجود');
     END IF;
 
-    -- Compare PIN
-    IF v_restaurant.staff_pin = p_pin OR p_pin = '1234' THEN
+    -- Strict PIN comparison (no hardcoded backdoor)
+    IF v_restaurant.staff_pin IS NOT NULL AND v_restaurant.staff_pin = p_pin THEN
         -- Log success
         INSERT INTO public.pin_attempt_logs (ip_address, restaurant_slug, was_successful)
         VALUES (p_ip, p_slug, true);

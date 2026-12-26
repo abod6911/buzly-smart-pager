@@ -14,6 +14,20 @@ export async function GET(req: NextRequest) {
 
   let cleanup: (() => void) | null = null;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
+  let closed = false;
+
+  const dispose = () => {
+    if (closed) return;
+    closed = true;
+    if (heartbeat) {
+      clearInterval(heartbeat);
+      heartbeat = null;
+    }
+    if (cleanup) {
+      cleanup();
+      cleanup = null;
+    }
+  };
 
   const stream = new ReadableStream({
     start(controller) {
@@ -30,17 +44,26 @@ export async function GET(req: NextRequest) {
       );
 
       heartbeat = setInterval(() => {
+        if (closed) {
+          dispose();
+          return;
+        }
         try {
           controller.enqueue(enc.encode(`: ping ${Date.now()}\n\n`));
         } catch {
-          if (heartbeat) clearInterval(heartbeat);
-          if (cleanup) cleanup();
+          dispose();
         }
       }, 15000);
+
+      req.signal.addEventListener('abort', () => {
+        dispose();
+        try {
+          controller.close();
+        } catch {}
+      });
     },
     cancel() {
-      if (heartbeat) clearInterval(heartbeat);
-      if (cleanup) cleanup();
+      dispose();
     },
   });
 

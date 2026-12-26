@@ -11,10 +11,18 @@
     "test:security": "node scripts/test-pin-security.mjs",
     "test:archive": "node scripts/test-archive-rollover.mjs",
     "test:i18n": "node scripts/test-i18n.mjs",
-    "test": "node scripts/test-e2e-realtime.mjs && node scripts/test-pin-security.mjs && node scripts/test-archive-rollover.mjs && node scripts/test-i18n.mjs"
+    "test:foodus": "node scripts/test-foodus-integration.mjs",
+    "test:waitlist": "node scripts/test-waitlist-e2e.mjs",
+    "test:estimator": "node scripts/test-wait-estimator.mjs",
+    "test": "node scripts/test-wait-estimator.mjs && node scripts/test-e2e-realtime.mjs && node scripts/test-pin-security.mjs && node scripts/test-archive-rollover.mjs && node scripts/test-i18n.mjs && node scripts/test-foodus-integration.mjs",
+    "dev:vinext": "vite dev --port 3001",
+    "build:vinext": "vite build",
+    "start:vinext": "wrangler dev --config dist/server/wrangler.json",
+    "deploy:vinext": "vinext-cloudflare deploy --config dist/server/wrangler.json"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
+    "@vinext/cloudflare": "^1.5.1",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
     "framer-motion": "^12.4.7",
@@ -23,20 +31,28 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "react-server-dom-webpack": "^19.3.1",
     "tailwind-merge": "^3.0.1",
+    "vinext": "^1.4.9",
     "web-push": "^3.6.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.3",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^22.13.4",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
     "@types/web-push": "^3.6.4",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-rsc": "^0.5.41",
     "autoprefixer": "^10.4.20",
     "postcss": "^8.5.2",
     "tailwindcss": "^3.4.17",
-    "typescript": "^5.7.3"
-  }
+    "typescript": "^5.7.3",
+    "vite": "^8.4.4",
+    "wrangler": "^4.176.0"
+  },
+  "type": "module"
 }

@@ -41,8 +41,7 @@ export const viewport: Viewport = {
   themeColor: '#09090B',
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({
@@ -52,7 +51,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ar" dir="rtl" className={`${ibmPlexArabic.variable} ${jetbrainsMono.variable}`}>
-      <body className="bg-obsidian text-white min-h-screen antialiased selection:bg-emerald-500 selection:text-black font-sans">
+      <body className="bg-obsidian text-white min-h-[100dvh] antialiased selection:bg-emerald-500 selection:text-black font-sans">
         <LanguageProvider>
           <QueueProvider>{children}</QueueProvider>
         </LanguageProvider>

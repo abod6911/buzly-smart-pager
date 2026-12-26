@@ -42,10 +42,10 @@ async function runSecurityTests() {
   const dataCorrect = await resCorrect.json();
   const setCookie = resCorrect.headers.get('set-cookie') || '';
 
-  test('Valid PIN returns HTTP 200 and success: true', () => {
+  test('Valid PIN returns HTTP 200 and success: true without leaking raw token in body', () => {
     assert.strictEqual(resCorrect.status, 200);
     assert.strictEqual(dataCorrect.success, true);
-    assert(dataCorrect.token, 'Token returned');
+    assert.strictEqual(dataCorrect.token, undefined, 'Raw JWT token should stay strictly in HttpOnly cookie');
   });
 
   test('Signed HttpOnly session cookie is issued', () => {

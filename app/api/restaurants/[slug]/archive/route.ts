@@ -1,12 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import fs from 'fs/promises';
 import path from 'path';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { isStaffOrAdminForSlug } from '@/lib/security';
 import { Order } from '@/types/queue';
 
 const ARCHIVES_DIR = path.join(process.cwd(), 'data', 'archives');
 
-// Ensure directory exists
+declare global {
+  // eslint-disable-next-line no-var
+  var __chimer_archives_store: Record<string, Order[]> | undefined;
+}
+
+function getMemoryArchives(): Record<string, Order[]> {
+  if (!globalThis.__chimer_archives_store || typeof globalThis.__chimer_archives_store !== 'object') {
+    globalThis.__chimer_archives_store = {};
+  }
+  return globalThis.__chimer_archives_store;
+}
+
 async function ensureDir(dirPath: string) {
   try {
     await fs.mkdir(dirPath, { recursive: true });
@@ -19,21 +32,67 @@ function getFilePath(slug: string): string {
 }
 
 async function readLocalArchive(slug: string): Promise<Order[]> {
+  const cleanSlug = slug.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  const memOrders = getMemoryArchives()[cleanSlug] || [];
+  let diskOrders: Order[] = [];
   try {
-    const filePath = getFilePath(slug);
+    const filePath = getFilePath(cleanSlug);
     const content = await fs.readFile(filePath, 'utf-8');
     const parsed = JSON.parse(content);
-    return Array.isArray(parsed) ? parsed : [];
+    diskOrders = Array.isArray(parsed) ? parsed : [];
   } catch {
-    return [];
+    diskOrders = [];
   }
+  if (diskOrders.length === 0) return memOrders;
+  if (memOrders.length === 0) return diskOrders;
+  const map = new Map<string, Order>();
+  [...diskOrders, ...memOrders].forEach((ord) => {
+    if (!ord || !ord.orderNumber) return;
+    const key = ord.id || `${ord.orderNumber}_${ord.createdAt}`;
+    map.set(key, ord);
+  });
+  return Array.from(map.values());
 }
 
 async function writeLocalArchive(slug: string, orders: Order[]): Promise<void> {
-  await ensureDir(ARCHIVES_DIR);
-  const filePath = getFilePath(slug);
-  await fs.writeFile(filePath, JSON.stringify(orders, null, 2), 'utf-8');
+  const cleanSlug = slug.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+  getMemoryArchives()[cleanSlug] = orders;
+  try {
+    await ensureDir(ARCHIVES_DIR);
+    const filePath = getFilePath(cleanSlug);
+    await fs.writeFile(filePath, JSON.stringify(orders, null, 2), 'utf-8');
+  } catch {
+    // Cloudflare Workers read-only FS fallback: in-memory & Supabase stores remain active.
+  }
 }
+
+const archiveOrderSchema = z.object({
+  id: z.string().max(120).optional(),
+  orderNumber: z.string().trim().min(1).max(10),
+  restaurantSlug: z.string().max(60).optional(),
+  customerName: z.string().max(120).optional().nullable(),
+  customerPhone: z.string().max(40).optional().nullable(),
+  notes: z.string().max(400).optional().nullable(),
+  status: z.string().max(30).optional(),
+  estimatedMinutes: z.number().min(0).max(240).optional(),
+  rePingCount: z.number().min(0).max(100).optional(),
+  createdAt: z.string().optional(),
+  created_at: z.string().optional(),
+  readyAt: z.string().optional().nullable(),
+  completedAt: z.string().optional().nullable(),
+  feedback: z
+    .object({
+      rating: z.number().min(1).max(5),
+      tags: z.array(z.string()).optional(),
+      notes: z.string().max(300).optional(),
+      submittedAt: z.string().optional(),
+    })
+    .optional(),
+});
+
+const archivePostSchema = z.object({
+  orders: z.array(archiveOrderSchema).max(500),
+});
 
 export async function GET(
   req: NextRequest,
@@ -43,10 +102,19 @@ export async function GET(
     const { slug } = await params;
     const cleanSlug = slug.toLowerCase().trim();
 
-    // 1. Read from local JSON archive file
+    if (!cleanSlug || !/^[a-z0-9-]+$/.test(cleanSlug)) {
+      return NextResponse.json({ success: false, error: 'معرف المتجر غير صالح' }, { status: 400 });
+    }
+
+    if (!isStaffOrAdminForSlug(req, cleanSlug)) {
+      return NextResponse.json(
+        { success: false, error: 'غير مصرح — يرجى تسجيل دخول الكاشير أولاً' },
+        { status: 401 }
+      );
+    }
+
     const localOrders = await readLocalArchive(cleanSlug);
 
-    // 2. Fetch from Supabase (if configured)
     let dbOrders: Order[] = [];
     if (isSupabaseConfigured() && supabase) {
       try {
@@ -80,7 +148,6 @@ export async function GET(
       }
     }
 
-    // 3. Merge & Deduplicate by Order ID or OrderNumber + Date
     const map = new Map<string, Order>();
     [...localOrders, ...dbOrders].forEach((ord) => {
       if (!ord || !ord.orderNumber) return;
@@ -88,7 +155,6 @@ export async function GET(
       if (!map.has(key)) {
         map.set(key, ord);
       } else {
-        // Prefer completedAt data
         const existing = map.get(key)!;
         if (ord.completedAt && !existing.completedAt) {
           map.set(key, ord);
@@ -102,7 +168,6 @@ export async function GET(
       return timeB - timeA;
     });
 
-    // 4. Generate daily summaries
     const summariesMap = new Map<string, Order[]>();
     merged.forEach((ord) => {
       const dateStr = (ord.createdAt || ord.created_at || new Date().toISOString()).split('T')[0];
@@ -166,22 +231,61 @@ export async function POST(
   try {
     const { slug } = await params;
     const cleanSlug = slug.toLowerCase().trim();
-    const body = await req.json();
 
-    const incomingOrders: Order[] = Array.isArray(body.orders) ? body.orders : [];
+    if (!cleanSlug || !/^[a-z0-9-]+$/.test(cleanSlug)) {
+      return NextResponse.json({ success: false, error: 'معرف المتجر غير صالح' }, { status: 400 });
+    }
+
+    if (!isStaffOrAdminForSlug(req, cleanSlug)) {
+      return NextResponse.json(
+        { success: false, error: 'غير مصرح — يرجى تسجيل دخول الكاشير أولاً' },
+        { status: 401 }
+      );
+    }
+
+    const body = await req.json();
+    const parsed = archivePostSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: parsed.error.issues[0]?.message || 'بيانات الأرشفة غير صالحة' },
+        { status: 400 }
+      );
+    }
+
+    const incomingOrders = parsed.data.orders;
     if (incomingOrders.length === 0) {
       return NextResponse.json({ success: true, message: 'لا توجد طلبات للأرشفة' });
     }
 
-    // 1. Read existing
     const existing = await readLocalArchive(cleanSlug);
     const map = new Map<string, Order>();
     existing.forEach((o) => map.set(o.id || `${o.orderNumber}_${o.createdAt}`, o));
 
-    // 2. Append new orders
     incomingOrders.forEach((o) => {
-      const key = o.id || `${o.orderNumber}_${o.createdAt}`;
-      map.set(key, { ...o, status: 'completed' });
+      const normalized: Order = {
+        id: o.id || `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        orderNumber: o.orderNumber,
+        restaurantSlug: cleanSlug,
+        customerName: o.customerName || undefined,
+        customerPhone: o.customerPhone || undefined,
+        notes: o.notes || undefined,
+        status: 'completed',
+        estimatedMinutes: o.estimatedMinutes || 10,
+        rePingCount: o.rePingCount || 0,
+        createdAt: o.createdAt || o.created_at || new Date().toISOString(),
+        readyAt: o.readyAt || undefined,
+        completedAt: o.completedAt || new Date().toISOString(),
+        feedback: o.feedback
+          ? {
+              rating: o.feedback.rating,
+              tags: o.feedback.tags,
+              notes: o.feedback.notes,
+              submittedAt: o.feedback.submittedAt || new Date().toISOString(),
+            }
+          : undefined,
+      };
+      const key = normalized.id || `${normalized.orderNumber}_${normalized.createdAt}`;
+      map.set(key, normalized);
     });
 
     const updated = Array.from(map.values()).sort((a, b) => {
@@ -190,17 +294,16 @@ export async function POST(
       return timeB - timeA;
     });
 
-    // 3. Write to file
     await writeLocalArchive(cleanSlug, updated);
 
-    // 4. Update Supabase if available
     if (isSupabaseConfigured() && supabase) {
       try {
-        const orderIds = incomingOrders.map((o) => o.id).filter(Boolean);
+        const orderIds = incomingOrders.map((o) => o.id).filter((id): id is string => Boolean(id));
         if (orderIds.length > 0) {
           await supabase
             .from('orders_queue')
             .update({ status: 'completed' })
+            .eq('restaurant_slug', cleanSlug)
             .in('id', orderIds);
         }
       } catch (err) {

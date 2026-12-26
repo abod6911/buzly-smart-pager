@@ -174,40 +174,70 @@ export default function TenantStaffCashierPage() {
   return (
     <ErrorBoundary fallbackTitle="تعذر تحميل لوحة الكاشير">
       <StaffPinGuard restaurant={restaurant} onUnlocked={() => {}}>
-        <div className="min-h-screen bg-[#09090B] text-white flex flex-col font-sans selection:bg-emerald-500 selection:text-black">
+        <div className="min-h-[100dvh] bg-[#09090B] text-white flex flex-col font-sans selection:bg-emerald-500 selection:text-black pb-safe">
           {/* Unified Enterprise App Header */}
-        <header className="border-b border-white/[0.08] bg-[#09090B]/90 backdrop-blur-md sticky top-0 z-40 px-4 sm:px-6 py-3">
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-            {/* Left: Brand & Live Status */}
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-2.5">
+        <header className="border-b border-white/[0.08] bg-[#09090B]/90 backdrop-blur-md sticky top-0 z-40 px-3 sm:px-6 py-2.5 sm:py-3 pt-safe">
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
+            {/* Brand & Live Status */}
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
                 <RestaurantAvatar
                   logoUrl={restaurant?.logoUrl}
                   name={restaurant?.name || slug}
                   themeColor={restaurant?.themeColor}
                   size="sm"
                 />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm text-white">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-semibold text-sm text-white truncate max-w-[140px] sm:max-w-none">
                       {restaurant?.name || slug}
                     </span>
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        networkStatus === 'connected'
+                          ? 'bg-emerald-400'
+                          : networkStatus === 'reconnecting'
+                          ? 'bg-amber-400 animate-pulse'
+                          : 'bg-rose-500'
+                      }`}
+                      title={networkStatus}
+                    />
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Right: Language Switcher, Management Entry (Protected by PIN) & Instant Terminal Lock */}
-            <div className="flex items-center gap-2">
+            {/* Right: QR, New Day, Language, Settings & Lock */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenQr(undefined)}
+                className="flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] px-2 sm:px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 hover:text-white border border-white/[0.06] text-xs font-medium transition-colors cursor-pointer"
+                title={language === 'ar' ? 'باركود الطاولات' : 'Table QR'}
+              >
+                <QrCode className="w-4 h-4 text-emerald-400" />
+                <span className="hidden md:inline">{language === 'ar' ? 'باركود الطاولات' : 'Table QR'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleStartNewDay}
+                className="hidden sm:flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-amber-300 border border-white/[0.06] text-xs font-medium transition-colors cursor-pointer"
+                title={language === 'ar' ? 'بدء يوم جديد' : 'Start New Day'}
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{language === 'ar' ? 'يوم جديد' : 'New Day'}</span>
+              </button>
+
               <LanguageSwitcher variant="minimal" />
 
               <Link
                 href={`/${slug}/admin`}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white border border-white/[0.06] text-xs font-medium transition-colors"
-                title="إعدادات المتجر والمشرف"
+                className="flex items-center justify-center gap-1.5 min-h-[38px] min-w-[38px] px-2 sm:px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white border border-white/[0.06] text-xs font-medium transition-colors"
+                title={t('storeManagement')}
               >
-                <Settings className="w-3.5 h-3.5 text-zinc-400" />
-                <span className="hidden sm:inline">{t('storeManagement')}</span>
+                <Settings className="w-4 h-4 text-zinc-400" />
+                <span className="hidden md:inline">{t('storeManagement')}</span>
               </Link>
 
               <StaffLockBtn label={t('lockTerminal')} />
@@ -239,7 +269,7 @@ export default function TenantStaffCashierPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
             <div className="bg-[#121215] border border-white/[0.08] rounded-xl p-3 flex items-center justify-between">
               <div>
-                <p className="text-[11px] text-zinc-400">الطلبات النشطة</p>
+                <p className="text-[11px] text-zinc-400">{language === 'ar' ? 'الطلبات النشطة' : 'Active Orders'}</p>
                 <p className="text-2xl font-bold font-mono text-white mt-0.5 tabular-nums">
                   {preparingOrders.length + readyOrders.length}
                 </p>
@@ -251,7 +281,7 @@ export default function TenantStaffCashierPage() {
 
             <div className="bg-[#121215] border border-amber-500/20 rounded-xl p-3 flex items-center justify-between">
               <div>
-                <p className="text-[11px] text-amber-300">قيد التحضير</p>
+                <p className="text-[11px] text-amber-300">{t('preparing')}</p>
                 <p className="text-2xl font-bold font-mono text-amber-300 mt-0.5 tabular-nums">
                   {preparingOrders.length}
                 </p>
@@ -330,7 +360,7 @@ export default function TenantStaffCashierPage() {
                         placeholder="05XXXXXXXX أو 9665XXXXXXXX"
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
-                        className="w-full bg-[#18181C] border border-white/[0.08] rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/50 dir-ltr"
+                        className="w-full bg-[#18181C] border border-white/[0.08] rounded-xl px-3 py-2 text-base sm:text-xs font-mono text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/50 dir-ltr"
                       />
                     </div>
                   )}
@@ -362,7 +392,7 @@ export default function TenantStaffCashierPage() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 20, scale: 0.95 }}
               transition={{ type: 'spring', stiffness: 350, damping: 26 }}
-              className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-[#141418] border border-white/10 text-white shadow-2xl backdrop-blur-md"
+              className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-[#141418] border border-white/10 text-white shadow-2xl backdrop-blur-md max-w-[calc(100vw-2rem)]"
             >
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />

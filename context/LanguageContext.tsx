@@ -89,7 +89,15 @@ export const useLanguage = (): LanguageContextType => {
       isRTL: true,
       setLanguage: () => {},
       toggleLanguage: () => {},
-      t: (key: TranslationKey) => translations.ar[key] || key,
+      t: (key: TranslationKey, params?: Record<string, string | number>) => {
+        let text: string = translations.ar[key] || key;
+        if (params) {
+          Object.entries(params).forEach(([k, v]) => {
+            text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+          });
+        }
+        return text;
+      },
     };
   }
   return context;
@@ -101,21 +109,33 @@ export const useLanguage = (): LanguageContextType => {
 export const LanguageSwitcher: React.FC<{
   className?: string;
   variant?: 'pill' | 'minimal';
-}> = ({ className, variant = 'pill' }) => {
+  tone?: 'dark' | 'light' | 'emerald';
+}> = ({ className, variant = 'pill', tone = 'dark' }) => {
   const { language, toggleLanguage } = useLanguage();
+
+  const minimalClasses =
+    tone === 'light'
+      ? 'min-h-[36px] px-2.5 py-1.5 rounded-full bg-white/80 hover:bg-white border border-zinc-200/80 text-xs font-semibold text-zinc-700 hover:text-zinc-950 transition-colors flex items-center gap-1.5 shrink-0'
+      : tone === 'emerald'
+      ? 'min-h-[36px] px-2.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-xs font-semibold text-white transition-colors flex items-center gap-1.5 shrink-0'
+      : 'min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs font-semibold text-zinc-300 hover:text-white transition-colors flex items-center gap-1.5 shrink-0';
+
+  const iconClasses =
+    tone === 'light'
+      ? 'w-3.5 h-3.5 text-zinc-600'
+      : tone === 'emerald'
+      ? 'w-3.5 h-3.5 text-white'
+      : 'w-3.5 h-3.5 text-zinc-300';
 
   if (variant === 'minimal') {
     return (
       <button
         onClick={toggleLanguage}
         type="button"
-        className={
-          className ||
-          'text-xs font-semibold text-zinc-400 hover:text-white transition-colors flex items-center gap-1.5'
-        }
+        className={className || minimalClasses}
         title={language === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}
       >
-        <Globe className="w-3.5 h-3.5 text-zinc-400" />
+        <Globe className={iconClasses} />
         <span className="font-mono">{language === 'ar' ? 'EN' : 'عربي'}</span>
       </button>
     );
@@ -127,7 +147,7 @@ export const LanguageSwitcher: React.FC<{
       type="button"
       className={
         className ||
-        'flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white transition-all select-none shadow-sm'
+        'flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] active:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-300 hover:text-white transition-all select-none shadow-sm shrink-0'
       }
       title={language === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}
     >

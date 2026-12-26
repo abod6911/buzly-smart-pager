@@ -12,6 +12,11 @@ CREATE TABLE IF NOT EXISTS public.restaurants (
     theme_color TEXT NOT NULL DEFAULT '#10B981',
     staff_pin TEXT NOT NULL DEFAULT '1234',
     whatsapp_fallback_enabled BOOLEAN NOT NULL DEFAULT true,
+    chime_theme TEXT NOT NULL DEFAULT 'hospitality',
+    voice_announce_enabled BOOLEAN NOT NULL DEFAULT true,
+    is_paused BOOLEAN NOT NULL DEFAULT false,
+    notes TEXT,
+    pos_integration JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
@@ -27,8 +32,10 @@ CREATE TABLE IF NOT EXISTS public.orders_queue (
     customer_name TEXT,
     customer_phone TEXT,
     notes TEXT,
-    status TEXT NOT NULL DEFAULT 'preparing' CHECK (status IN ('preparing', 'ready', 'completed', 'cancelled')),
+    status TEXT NOT NULL DEFAULT 'preparing' CHECK (status IN ('preparing', 'ready', 'completed', 'cancelled', 'archived')),
     estimated_mins INTEGER NOT NULL DEFAULT 10,
+    external_order_id TEXT,
+    source TEXT NOT NULL DEFAULT 'manual',
     push_subscription JSONB,
     ping_count INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
@@ -101,20 +108,4 @@ ON CONFLICT (slug) DO UPDATE
 SET name = EXCLUDED.name,
     staff_pin = EXCLUDED.staff_pin,
     theme_color = EXCLUDED.theme_color;
-
--- Seed orders for demo-cafe (Active and historical for analytics calculations)
-INSERT INTO public.orders_queue (
-    restaurant_id, restaurant_slug, order_number, customer_name, customer_phone, notes, status, estimated_mins, ping_count, created_at, ready_at, completed_at
-) VALUES 
-  -- Active preparing
-  ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'demo-cafe', '102', 'محمد أحمد', '966501112233', '2x فلات وايت + كرواسون لوز', 'preparing', 10, 0, NOW() - INTERVAL '4 minutes', NULL, NULL),
-  ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'demo-cafe', '104', 'سارة خالد', '966554443322', 'سبانش لاتيه بارد إكسترا صوص', 'preparing', 15, 0, NOW() - INTERVAL '7 minutes', NULL, NULL),
-  -- Active ready
-  ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'demo-cafe', '98', 'عبدالله السعد', '966598887766', 'وجبة خفيفة سفري', 'ready', 5, 1, NOW() - INTERVAL '12 minutes', NOW() - INTERVAL '2 minutes', NULL),
-  ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'demo-cafe', '99', 'فهد', NULL, 'عصير برتقال كولد بريس', 'ready', 5, 0, NOW() - INTERVAL '14 minutes', NOW() - INTERVAL '1 minute', NULL),
-  -- Historical completed orders for kitchen analytics KPIs
-  ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'demo-cafe', '91', 'سلطان', NULL, 'قهوة مقطرة V60 إثيوبية', 'completed', 8, 0, NOW() - INTERVAL '45 minutes', NOW() - INTERVAL '38 minutes', NOW() - INTERVAL '36 minutes'),
-  ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'demo-cafe', '92', 'نورة', '966532221100', 'كورتادو + كوكيز شوكولاتة', 'completed', 6, 0, NOW() - INTERVAL '55 minutes', NOW() - INTERVAL '49 minutes', NOW() - INTERVAL '47 minutes'),
-  ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'demo-cafe', '93', 'ريان', NULL, 'ماتشا لاتيه عضوي حليب شوفان', 'completed', 10, 1, NOW() - INTERVAL '80 minutes', NOW() - INTERVAL '71 minutes', NOW() - INTERVAL '68 minutes'),
-  ('a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'demo-cafe', '94', 'خالد', NULL, 'ساندوتش حلومي مشوي مع زعتر', 'completed', 12, 0, NOW() - INTERVAL '110 minutes', NOW() - INTERVAL '98 minutes', NOW() - INTERVAL '95 minutes')
-ON CONFLICT DO NOTHING;
+-- Fresh deployments start with an empty orders_queue (no fake demo orders).
